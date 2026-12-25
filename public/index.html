@@ -118,6 +118,9 @@
   .msg .mrole { font-size: 13px; font-weight: 600; margin-bottom: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .msg .sender-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .msg .mrole time { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+  .role-pick { display: flex; align-items: center; min-width: 0; }
+  .role-pick select { max-width: 190px; }
+
   .msg .mav { border: 2px solid var(--pf, transparent); }
   .pf-chip { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid var(--pf); color: var(--pf); font-weight: 500; white-space: nowrap; }
 
@@ -520,8 +523,17 @@ function renderChatHead() {
   }
   const wasOpen = $('#chatOptions')?.open || false;
   const perms = (S.state.permissionCatalog?.options || []).filter((o) => ['read-only', 'workspace-write'].includes(o.value));
+  const prompts = S.state.prompts || [];
+  const roles = prompts.filter((p) => p.kind === 'role');
+  const others = prompts.filter((p) => p.kind !== 'role');
+  const group = (label, list) => list.length
+    ? `<optgroup label="${label}">${list.map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`
+    : '';
+  const defaultName = prompts.find((p) => p.id === S.state.defaults.prompt)?.name || '未指定';
+  const rolePick = `<label class="role-pick" title="选择角色：会作为本会话的系统提示词"><select class="select compact-select" id="rolePick" aria-label="选择角色"><option value="">跟随默认 · ${esc(defaultName)}</option>${group('角色', roles)}${group('提示词', others)}</select></label>`;
   head.innerHTML = `
     ${toggle}<div class="who"><div class="nm" title="${esc(convName(c))}">${esc(convName(c))}</div><span class="tag">${c.type === 'group' ? '群聊' : '单聊'}</span><span class="tag pf-tag" style="color:${platformColor(c.platform)}" title="接入平台">${esc(platformName(c.platform))}</span></div>
+    ${rolePick}
     ${c.type === 'group' ? `<button class="iconbtn" id="showMembers" aria-label="群成员与记忆" title="群成员与记忆">${uiIcon('Users',18)}</button>` : ''}
     <div class="auto-control"><span>${S.state.autoReply ? '自动回复' : '全局已关闭'}</span><button class="switch ${c.autoReply && S.state.autoReply ? 'on' : ''}" id="swAuto" role="switch" aria-checked="${!!(c.autoReply && S.state.autoReply)}" aria-label="自动回复" ${S.state.autoReply ? '' : 'disabled'}></button></div>
     <details class="chat-options" id="chatOptions" ${wasOpen ? 'open' : ''}><summary aria-label="会话设置" title="会话设置">${modelUI.icon('SlidersHorizontal')}<span>会话设置</span></summary><div class="options-panel">
@@ -532,6 +544,7 @@ function renderChatHead() {
   $('#openWorkspace').onclick = () => $('#manageMenuBtn').click();
   $('#toggleConv').onclick = () => setConvOpen(!S.convOpen);
   $('#selPrompt').onchange = (e) => runUI(() => saveConvSetting({ promptId: e.target.value }),e.target);
+  $('#rolePick').onchange = (e) => runUI(() => saveConvSetting({ promptId: e.target.value }), e.target);
   $('#btnRename').onclick = () => openRenameModal(c.id);
   if ($('#showMembers')) $('#showMembers').onclick = () => openMembers();
   $('#selPerm').onchange = (e) => runUI(() => saveConvSetting({ permission: e.target.value }),e.target);

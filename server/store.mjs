@@ -100,6 +100,7 @@ db.exec(`
     name TEXT NOT NULL,
     content TEXT NOT NULL,
     description TEXT DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'prompt',  -- prompt | role
     builtin INTEGER DEFAULT 0,
     created INTEGER DEFAULT 0,
     updated INTEGER DEFAULT 0
@@ -150,6 +151,8 @@ for (const [col, ddl] of [
   ['platform', "TEXT NOT NULL DEFAULT 'wecom'"],  // 接入平台
   ['account', "TEXT NOT NULL DEFAULT ''"],         // 企微机器人账号
 ]) if (!cols.has(col)) db.exec(`ALTER TABLE conversations ADD COLUMN ${col} ${ddl}`);
+const pcols = new Set(db.prepare('PRAGMA table_info(prompts)').all().map((c) => c.name));
+if (!pcols.has('kind')) db.exec("ALTER TABLE prompts ADD COLUMN kind TEXT NOT NULL DEFAULT 'prompt'");
 const mcols = new Set(db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name));
 if (!mcols.has('meta')) db.exec("ALTER TABLE messages ADD COLUMN meta TEXT DEFAULT '{}'");
 // 只从逐条记录的发言人回填，不用会话上的首位发言人推断历史身份。
@@ -219,7 +222,7 @@ const rowToApproval = (r) => r && ({
   args: r.args || '', status: r.status, decidedBy: r.decided_by || '', created: r.created, decidedAt: r.decided_at,
 });
 const rowToPrompt = (r) => r && ({
-  id: r.id, name: r.name, content: r.content, description: r.description || '', builtin: !!r.builtin, created: r.created, updated: r.updated,
+  id: r.id, name: r.name, content: r.content, description: r.description || '', kind: r.kind === 'role' ? 'role' : 'prompt', builtin: !!r.builtin, created: r.created, updated: r.updated,
 });
 const rowToSkill = (r) => r && ({
   id: r.id, name: r.name, description: r.description || '', kind: r.kind, path: r.path || '',
@@ -473,15 +476,21 @@ export const store = {
   },
 
   // ---------- 提示词 ----------
-  listPrompts() { return db.prepare('SELECT * FROM prompts ORDER BY builtin DESC, created').all().map(rowToPrompt); },
+  listPrompts(kind) {
+    const rows = kind
+      ? db.prepare('SELECT * FROM prompts WHERE kind=? ORDER BY builtin DESC, created').all(kind)
+      : db.prepare('SELECT * FROM prompts ORDER BY builtin DESC, created').all();
+    return rows.map(rowToPrompt);
+  },
   getPrompt(id) { return rowToPrompt(db.prepare('SELECT * FROM prompts WHERE id=?').get(id)); },
   savePrompt(p) {
     const existing = p.id ? this.getPrompt(p.id) : null;
     const id = existing?.id || shortId('pr');
     const t = now();
-    db.prepare(`INSERT INTO prompts (id,name,content,description,builtin,created,updated) VALUES (?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET name=excluded.name, content=excluded.content, description=excluded.description, updated=excluded.updated`)
-      .run(id, p.name || '未命名提示词', p.content || '', p.description || '', existing?.builtin ? 1 : 0, existing?.created || t, t);
+    const kind = p.kind === 'role' || existing?.kind === 'role' ? 'role' : 'prompt';
+    db.prepare(`INSERT INTO prompts (id,name,content,description,kind,builtin,created,updated) VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET name=excluded.name, content=excluded.content, description=excluded.description, kind=excluded.kind, updated=excluded.updated`)
+      .run(id, p.name || '未命名提示词', p.content || '', p.description || '', kind, existing?.builtin ? 1 : 0, existing?.created || t, t);
     bus.emit('prompts');
     return this.getPrompt(id);
   },

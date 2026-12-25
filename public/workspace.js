@@ -77,11 +77,14 @@ function bindScopes(globalId, localId, setting, convField, render) {
   }
 }
 
-let promptFilter = 'all', promptSearch = '';
+let promptFilter = 'all', promptSearch = '', promptKind = 'prompt';
 function renderPrompts() {
   if (S.view !== 'prompts') return;
-  const page = $('#promptsPage'), list = S.state.prompts, c = currentConv(), def = S.state.defaults.prompt;
-  page.innerHTML = `<header class="models-heading"><h2>提示词</h2><button class="btn primary" id="newPrompt">${uiIcon('Plus')}新建提示词</button></header>
+  const page = $('#promptsPage'), all = S.state.prompts, c = currentConv(), def = S.state.defaults.prompt;
+  const list = all.filter((p) => (p.kind === 'role' ? 'role' : 'prompt') === promptKind);
+  const roles = all.filter((p) => p.kind === 'role').length;
+  page.innerHTML = `<header class="models-heading"><h2>${promptKind === 'role' ? '角色' : '提示词'}</h2><button class="btn primary" id="newPrompt">${uiIcon('Plus')}${promptKind === 'role' ? '新建角色' : '新建提示词'}</button></header>
+    ${uiTabs([['role', '角色', roles], ['prompt', '提示词', all.length - roles]], promptKind)}
     ${uiScopes(list,'defPrompt','convPrompt',def,c?.promptId,'不使用全局提示词')}
     <div class="models-bar">${uiTabs([['all','全部',list.length],['own','自定义',list.filter(p=>!p.builtin).length],['builtin','内置',list.filter(p=>p.builtin).length]],promptFilter)}${uiSearch('promptSearch','搜索名称、说明或正文',promptSearch)}</div>
     <div id="promptRows"></div>`;
@@ -89,18 +92,22 @@ function renderPrompts() {
   const refresh = () => {
     const filtered = list.filter(p=>(promptFilter==='all'||!!p.builtin===(promptFilter==='builtin')) && [p.name,p.description,p.content].join(' ').toLowerCase().includes(promptSearch.trim().toLowerCase()));
     $('#promptRows').innerHTML = filtered.map(p=>`<article class="prompt-entry" data-prompt="${esc(p.id)}">
-      <span class="model-symbol">${uiIcon(p.builtin?'BookOpen':'FileText',18)}</span><div class="entry-main"><div class="entry-title"><button data-action="edit">${esc(p.name)}</button>${p.builtin?'<span class="tag">内置</span>':''}${def===p.id?'<span class="ms-default">全局默认</span>':''}${c && (c.promptId||def)===p.id?'<span class="ms-current">当前会话</span>':''}</div>
+      <span class="model-symbol">${uiIcon(p.builtin?'BookOpen':'FileText',18)}</span><div class="entry-main"><div class="entry-title"><button data-action="edit">${esc(p.name)}</button>${p.kind === 'role' ? '<span class="tag">角色</span>' : ''}${p.builtin?'<span class="tag">内置</span>':''}${def===p.id?'<span class="ms-default">全局默认</span>':''}${c && (c.promptId||def)===p.id?'<span class="ms-current">当前会话</span>':''}</div>
       <div class="entry-desc">${esc(p.description||p.content.replace(/<wecom-public-identity>[\s\S]*?<\/wecom-public-identity>/g,'').trim().slice(0,160)||'未填写说明')}</div></div>
       <small>${p.content.length} 字</small><div class="entry-actions">${uiTool('copy','CopyPlus','复制为新提示词')}${uiTool('edit','Pencil','编辑提示词')}</div></article>`).join('') || uiEmpty('FileText',promptSearch?'没有匹配的提示词':'暂无提示词');
   };
   refresh();
-  $('#newPrompt').onclick = () => promptEditor();
+  $('#newPrompt').onclick = () => promptEditor({ kind: promptKind });
   $('#promptSearch').oninput = e => { promptSearch = e.target.value; refresh(); };
-  $('.section-tabs',page).onclick = e => { const b=e.target.closest('button'); if(b){promptFilter=b.dataset.tab;renderPrompts();} };
+  page.querySelectorAll('.section-tabs').forEach((bar) => { bar.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tab === 'role' || b.dataset.tab === 'prompt') { promptKind = b.dataset.tab; promptFilter = 'all'; renderPrompts(); return; }
+    promptFilter = b.dataset.tab; renderPrompts();
+  }; });
   $('#promptRows').onclick = e => {
     const btn=e.target.closest('[data-action]'); if(!btn) return;
     const p=list.find(item=>item.id===btn.closest('article').dataset.prompt);
-    promptEditor(btn.dataset.action==='copy'?{name:p.name+' 副本',content:p.content,description:p.description}:p);
+    promptEditor(btn.dataset.action==='copy'?{name:p.name+' 副本',content:p.content,description:p.description,kind:p.kind}:p);
   };
 }
 
@@ -110,11 +117,13 @@ function promptEditor(p = {}) {
   const shared=p.id && S.state.defaults.prompt===p.id;
   const usage=[shared?'全局默认':'',bound?`${bound} 个会话单独指定`:''].filter(Boolean).join(' · ');
   dlg.setAttribute('aria-labelledby','promptEditorTitle');
-  dlg.innerHTML=`<form><header><h2 id="promptEditorTitle">${p.id?'编辑':'新建'}提示词</h2>${uiTool('close','X','关闭')}</header><div class="editor-body">
+  const isRole = (p.kind === 'role') || (!p.id && promptKind === 'role');
+  const noun = isRole ? '角色' : '提示词';
+  dlg.innerHTML=`<form><header><h2 id="promptEditorTitle">${p.id?'编辑':'新建'}${noun}</h2>${uiTool('close','X','关闭')}</header><div class="editor-body">
     ${usage?`<div class="scope-notice">${uiIcon('Globe2')}${esc(usage)}</div>`:''}
-    <div class="field"><label for="prName">名称</label><input id="prName" class="input" required value="${esc(p.name)}" placeholder="提示词名称"></div>
+    <div class="field"><label for="prName">名称</label><input id="prName" class="input" required value="${esc(p.name)}" placeholder="${noun}名称（对话顶部会显示）"></div>
     <div class="field"><label for="prDesc">说明 <span>可选</span></label><input id="prDesc" class="input" value="${esc(p.description)}" placeholder="使用场景"></div>
-    <div class="field prompt-text"><label class="editor-label" for="prContent">正文<span id="prCount"></span></label><textarea id="prContent" class="input" required placeholder="角色、语气与回复要求">${esc(p.content)}</textarea></div></div>
+    <div class="field prompt-text"><label class="editor-label" for="prContent">${isRole ? '角色设定' : '正文'}<span id="prCount"></span></label><textarea id="prContent" class="input" required placeholder="${isRole ? '这个角色是谁、什么语气、怎么回复' : '角色、语气与回复要求'}">${esc(p.content)}</textarea></div></div>
     <div class="editor-error" role="alert" hidden></div><footer>${p.id&&!p.builtin?uiTool('delete','Trash2','删除提示词'):''}<div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="prSave">保存</button></footer></form>`;
   document.body.append(dlg);
   const find = sel=>$(sel,dlg), form=find('form'); let dirty=false, busy=false;
@@ -125,17 +134,17 @@ function promptEditor(p = {}) {
   find('[data-action="cancel"]').onclick=find('[data-action="close"]').onclick=close;
   const save=async remove=>{
     if(busy) return;
-    const body={name:find('#prName').value.trim(),description:find('#prDesc').value.trim(),content:find('#prContent').value};
+    const body={name:find('#prName').value.trim(),description:find('#prDesc').value.trim(),content:find('#prContent').value,kind:isRole?'role':'prompt'};
     const error=find('.editor-error');
     try {
-      if(remove && usage) throw new Error('当前提示词正在使用，请先更换全局或会话提示词。');
-      if(remove && !confirm(`删除提示词「${p.name}」？`))return;
+      if(remove && usage) throw new Error(`当前${noun}正在使用，请先更换全局或会话的${noun}。`);
+      if(remove && !confirm(`删除${noun}「${p.name}」？`))return;
       if(!remove && (!body.name||!body.content.trim()))throw new Error('请填写名称和正文');
       busy=true; find('#prSave').disabled=true;
       const result=await api(remove?'DELETE':p.id?'PUT':'POST',p.id?`/api/prompts/${encodeURIComponent(p.id)}`:'/api/prompts',remove?undefined:body);
       if(remove && !result.ok)throw new Error('未能删除该提示词');
-      if(!p.id){promptFilter='all';promptSearch='';}
-      dlg.close(); await loadState();toast(remove?'提示词已删除':'提示词已保存','ok');
+      if(!p.id){promptFilter='all';promptSearch='';promptKind=isRole?'role':'prompt';}
+      dlg.close(); await loadState();toast(remove?`${noun}已删除`:`${noun}已保存`,'ok');
     } catch(e){if(dlg.open){error.hidden=false;error.textContent=e.message;}else toast(e.message,'err');}
     finally {busy=false;find('#prSave').disabled=false;}
   };
