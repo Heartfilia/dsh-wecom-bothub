@@ -1,4 +1,4 @@
-let approvalTab = 'inbox', ruleDraft = null, userDraft = null, historyFilter = 'all';
+let approvalTab = 'inbox', ruleDraft = null, userDrafts = {}, historyFilter = 'all';
 const approvalStatus = { 'allowed-once':'已批准', rejected:'已拒绝', cancelled:'已取消', timeout:'已超时', pending:'待处理' };
 function approvalOutcome(a) {
   return a.decidedBy === 'timeout' ? 'timeout' : a.status;
@@ -27,7 +27,8 @@ function renderApprovals() {
   const st = S.state, page = $('#approvalsPage'), c = currentConv();
   const permissions = st.permissionCatalog.options.filter(p=>['read-only','workspace-write'].includes(p.value)).map(p=>({id:p.value,name:p.name}));
   const def = st.defaults.permission || 'read-only';
-  page.innerHTML = `<header class="models-heading"><h2>审批与权限</h2><small class="scope-label">${uiIcon('ShieldCheck')}${st.rules.mode==='ask'?'逐条询问':'只读'} · ${st.authorizationUsers.length} 人授权</small></header>
+  const totalUsers = (st.platforms || []).reduce((n, p) => n + (p.settings?.authorizationUsers?.length || 0), 0);
+  page.innerHTML = `<header class="models-heading"><h2>审批与权限</h2><small class="scope-label">${uiIcon('ShieldCheck')}${st.rules.mode==='ask'?'逐条询问':'只读'} · ${totalUsers} 人授权</small></header>
     ${permissions.length ? uiScopes(permissions,'defaultPerm','convPerm',def,c?.permission,'') : ''}
     ${c && permissions.length ? `<div class="effective-permission">${esc(permissionHint(c))}</div>` : ''}
     ${uiTabs([['inbox','审批记录',st.approvals.pending.length],['users','授权使用者'],['rules','命令规则']],approvalTab)}
@@ -49,11 +50,11 @@ function refreshApprovals() {
     const status=approvalOutcome(a);
     const symbol=waiting?'Clock3':a.status==='allowed-once'?'CheckCircle2':a.status==='rejected'?'XCircle':'History';
     return `<details class="approval-record" ${waiting?'open':''}><summary>${uiIcon(symbol,17)}<strong>${esc(a.toolName)}</strong>
-      <span class="record-conv">${esc(conv?convName(conv):a.convId)}</span><span class="tag ${waiting || status==='timeout'?'amber':status==='allowed-once'?'green':status==='rejected'?'red':''}">${esc(approvalStatus[status]||status)}</span><time>${fmtDate(a.decidedAt||a.created)}</time>${uiIcon('ChevronDown',14)}</summary>
+      <span class="record-conv">${esc(conv?convName(conv):a.convId)}</span><span class="tag" style="color:${platformColor(conv?.platform)}">${esc(platformName(conv?.platform))}</span><span class="tag ${waiting || status==='timeout'?'amber':status==='allowed-once'?'green':status==='rejected'?'red':''}">${esc(approvalStatus[status]||status)}</span><time>${fmtDate(a.decidedAt||a.created)}</time>${uiIcon('ChevronDown',14)}</summary>
       <div class="record-details"><pre>${esc(a.args || '无参数')}</pre>${a.reason?`<p>${esc(a.reason)}</p>`:''}${a.decidedBy && status!=='timeout'?`<p>处理人：${esc(a.decidedBy)}</p>`:''}</div></details>`;
   };
   const history=recent.filter(a=>a.status!=='pending'&&(historyFilter==='all'||approvalOutcome(a)===historyFilter));
-  $('#approvalContent').innerHTML=`<div class="section-line"><h3>待审批</h3><span class="hint">仅限授权使用者在企微审批</span></div>
+  $('#approvalContent').innerHTML=`<div class="section-line"><h3>待审批</h3><span class="hint">仅限各平台的授权使用者审批</span></div>
     ${pending.map(row).join('')||uiEmpty('CheckCircle2','暂无待审批请求')}
     <div class="section-line"><h3>历史记录</h3><select class="select compact-select" aria-label="筛选审批状态" id="historyFilter">${Object.entries({all:'全部状态',...approvalStatus}).filter(([key])=>key!=='pending').map(([key,v])=>`<option value="${key}" ${historyFilter===key?'selected':''}>${v}</option>`).join('')}</select></div>
     ${history.map(row).join('')||uiEmpty('History','暂无对应记录')}`;
@@ -61,21 +62,37 @@ function refreshApprovals() {
 }
 
 function renderUsers() {
-  const saved=S.state.authorizationUsers.join('\n');
-  $('#approvalContent').innerHTML=`<div class="settings-block"><div class="field"><label for="authUsers">企微用户 ID</label>
-    <textarea class="input" id="authUsers" rows="6" spellcheck="false" placeholder="每行一个 userid，或以逗号分隔">${esc(userDraft??saved)}</textarea>
-    <div class="hint">群聊按实际发言人授权。名单为空时，所有需授权的操作均会被拒绝。</div></div>
-    <div class="form-actions"><button class="btn ghost" id="resetAuth">还原</button><button class="btn primary" id="saveAuthUsers">${uiIcon('Save')}保存名单</button></div></div>`;
-  const input=$('#authUsers');
-  input.oninput=()=>{userDraft=input.value;};
-  $('#resetAuth').onclick=()=>{userDraft=null;renderUsers();};
-  $('#saveAuthUsers').onclick=e=>runUI(async()=>{
-    const value=input.value;
-    const res=await api('POST','/api/settings',{authorizationUsers:value});
-    S.state.authorizationUsers=res.status.authorizationUsers;
-    if(userDraft===value)userDraft=null;
-    toast('授权名单已保存','ok');renderApprovals();
-  },e.currentTarget);
+  const platforms = S.state.platforms || [];
+  $('#approvalContent').innerHTML = platforms.map((p) => {
+    const users = userDrafts[p.id] ?? (p.settings?.authorizationUsers || []);
+    const disabled = !p.available;
+    return `<div class="settings-block pf-users" data-pf-users="${p.id}">
+      <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>
+        <span class="tag">${users.length} 人</span>${disabled ? `<span class="tag">${esc(p.text || '暂未支持')}</span>` : ''}</div>
+      <div class="field"><label for="authUsers-${p.id}">${esc(p.name)} 用户 ID</label>
+        <textarea class="input" id="authUsers-${p.id}" rows="4" spellcheck="false"${disabled ? ' disabled' : ''} placeholder="每行一个 ID，或以逗号分隔">${esc(users.join('\n'))}</textarea>
+        <div class="hint">群聊按实际发言人授权；名单为空时，该平台所有需审批的操作都会被拒绝。</div></div>
+      <div class="form-actions"><button class="btn ghost" data-reset="${p.id}"${disabled ? ' disabled' : ''}>还原</button><button class="btn primary" data-save="${p.id}"${disabled ? ' disabled' : ''}>${uiIcon('Save')}保存${esc(p.name)}名单</button></div>
+    </div>`;
+  }).join('');
+
+  for (const p of platforms) {
+    const input = $(`#authUsers-${p.id}`);
+    if (!input) continue;
+    input.oninput = () => { userDrafts[p.id] = input.value; };
+    const reset = $(`[data-reset="${p.id}"]`);
+    if (reset) reset.onclick = () => { delete userDrafts[p.id]; renderUsers(); };
+    const save = $(`[data-save="${p.id}"]`);
+    if (save) save.onclick = () => runUI(async () => {
+      const value = input.value;
+      const res = await api('POST', `/api/platforms/${p.id}/settings`, { authorizationUsers: value });
+      const entry = (S.state.platforms || []).find((x) => x.id === p.id);
+      if (entry) entry.settings = res.settings;
+      delete userDrafts[p.id];
+      toast(`${p.name}授权名单已保存`, 'ok');
+      renderApprovals();
+    }, save);
+  }
 }
 
 function renderRules() {
