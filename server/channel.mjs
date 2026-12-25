@@ -125,6 +125,10 @@ export function createWecomChannel(account = {}) {
     mock: false,
     statusText: account.botId ? '未连接' : '未配置',
     recoveryTimer: null,
+    reconnectTimer: null,
+    reconnectDelay: 0,
+    manualClose: false,
+    kickTimes: [],
 
   convId(body) {
     const base = body.chattype === 'group' ? `g_${body.chatid}` : `s_${body.from?.userid}`;
@@ -136,6 +140,8 @@ export function createWecomChannel(account = {}) {
 
   async connect({ botId, secret }) {
     this.disconnect();
+    this.manualClose = false;
+    this.reconnectDelay = 0;
     if (!botId || !secret) { this.status = 'disconnected'; this.statusText = '未配置'; bus.emit('status'); return; }
     this.mock = false;
     this.status = 'connecting'; this.statusText = '连接中…'; bus.emit('status');
@@ -145,9 +151,30 @@ export function createWecomChannel(account = {}) {
     const on = (event, handler) => client.on(event, (...args) => {
       if (this.client === client) handler(...args);
     });
-    on('authenticated', () => { this.cancelRecovery(); this.status = 'connected'; this.statusText = '已连接 · 等待消息'; log('info', '企业微信长连接认证成功，机器人在线'); bus.emit('status'); });
+    on('authenticated', () => { this.cancelRecovery(); clearTimeout(this.reconnectTimer); this.reconnectTimer = null; this.reconnectDelay = 0; this.status = 'connected'; this.statusText = '已连接 · 等待消息'; log('info', '企业微信长连接认证成功，机器人在线'); bus.emit('status'); });
     on('connected', () => log('info', 'WebSocket 已连接'));
-    on('disconnected', (r) => { this.status = 'disconnected'; this.statusText = '已断开'; log('warn', '连接断开:', r || ''); bus.emit('status'); });
+    on('disconnected', (r) => {
+      const reason = String(r || '');
+      const kicked = /new connection established/i.test(reason);
+      log('warn', '连接断开:', reason || '(无原因)');
+      // SDK 把「被新连接踢下线」当 manual close，不会自动重连；这里兜底，并把原因留下来排查。
+      store.setSetting('diag:wecomDisconnect', { at: Date.now(), account: this.account.id, reason, kicked });
+      this.status = 'disconnected';
+      this.statusText = kicked ? '已被其他连接顶下线' : '已断开';
+      if (kicked) {
+        const now = Date.now();
+        this.kickTimes = [...this.kickTimes.filter((t) => now - t < 5 * 60_000), now];
+        if (this.kickTimes.length >= 3) {
+          // 5 分钟内被顶掉 3 次：说明有另一个客户端在抢同一个机器人，再重连只会互相踢。
+          this.status = 'error';
+          this.statusText = '同一机器人只能有一个长连接，请先断开其他设备或插件实例';
+          bus.emit('status');
+          return;
+        }
+      }
+      bus.emit('status');
+      if (!this.manualClose) this.scheduleReconnect(client, { botId, secret });
+    });
     on('reconnecting', (n) => { this.status = 'connecting'; this.statusText = `重连中(${n})`; log('warn', `重连中(第 ${n} 次)`); bus.emit('status'); });
     on('error', (e) => {
       log('error', '连接错误:', e.message);
@@ -159,6 +186,23 @@ export function createWecomChannel(account = {}) {
     client.connect();
     log('info', '正在连接企业微信…');
     installApprovalBridge();
+  },
+
+  /** 断开后的兜底重连（3s → 6s → … → 60s），与 SDK 自身的重连互不干扰。 */
+  scheduleReconnect(client, config) {
+    if (this.client !== client || this.mock || this.manualClose) return;
+    this.reconnectDelay = Math.min((this.reconnectDelay || 3000) * 2, 60_000);
+    this.status = 'connecting';
+    this.statusText = `已断开，${Math.round(this.reconnectDelay / 1000)} 秒后重连…`;
+    bus.emit('status');
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.client !== client || this.manualClose || this.status === 'connected') return;
+      log('info', `企业微信断开后自动重连（等待 ${Math.round(this.reconnectDelay / 1000)} 秒）`);
+      this.connect(config).catch((e) => log('error', '断开后重连失败:', e.message));
+    }, this.reconnectDelay);
+    this.reconnectTimer.unref?.();
   },
 
   cancelRecovery() {
@@ -199,6 +243,9 @@ export function createWecomChannel(account = {}) {
   },
 
   disconnect() {
+    this.manualClose = true;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.cancelRecovery();
     const accountId = this.account.id;
     for (const id of activeTurns.keys()) {
