@@ -1,6 +1,6 @@
 {
   "name": "wecom-bot-hub",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "企业微信智能机器人工作台：企微长连接收发、DSH Agent 自动回复（工具调用 / 流式 / 远程审批 / 权限档位 / 每会话多模型）、提示词库、命令规则、Web 人工回复。可作为 DSH 插件运行，也可独立运行（直连 OpenAI / Anthropic 兼容模型）。",
   "license": "MIT",
@@ -68,6 +68,7 @@
   },
   "dependencies": {
     "@wecom/aibot-node-sdk": "^1.0.7",
+    "qrcode-generator": "^2.0.4",
     "shell-quote": "^1.12.0"
   },
   "peerDependencies": {
@@ -75,10 +76,10 @@
     "@deepseek-ai/dsh-agent": ">=0.1.7-rc.1 <1.0.0",
     "@deepseek-ai/dsh-llm": ">=0.1.7-rc.1 <1.0.0",
     "@deepseek-ai/dsh-llm-pi-ai": ">=0.1.7-rc.1 <1.0.0",
-    "@earendil-works/pi-ai": ">=1.3.0 <2.0.0",
     "@deepseek-ai/dsh-session": ">=0.1.7-rc.1 <1.0.0",
+    "@deepseek-ai/dsh-tool-web": ">=0.1.7-rc.1 <1.0.0",
     "@deepseek-ai/dsh-tools": ">=0.1.7-rc.1 <1.0.0",
-    "@deepseek-ai/dsh-tool-web": ">=0.1.7-rc.1 <1.0.0"
+    "@earendil-works/pi-ai": ">=1.3.0 <2.0.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

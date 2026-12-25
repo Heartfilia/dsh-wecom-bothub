@@ -9,7 +9,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const files = [];
 
-for (const dir of ['lib', 'server', 'scripts', 'test']) {
+for (const dir of ['lib', 'server', 'public', 'scripts', 'test']) {
   const abs = path.join(root, dir);
   if (!fs.existsSync(abs)) continue;
   for (const name of fs.readdirSync(abs).sort()) {

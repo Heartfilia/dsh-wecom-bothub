@@ -21,7 +21,7 @@ body:
     attributes:
       label: 版本
       description: 插件版本、Node 版本、DSH 版本、操作系统
-      placeholder: 1.3.0 / Node 22.13 / DSH 0.3.0-rc.5 / macOS 15
+      placeholder: 1.4.0 / Node 22.13 / DSH 0.3.0-rc.5 / macOS 15
     validations:
       required: true
   - type: textarea

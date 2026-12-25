@@ -12,6 +12,7 @@ import { engineStatus, listAllModels, getDshEngine, dispatchAutoReply } from './
 import { ensureSkills, listSkillsWithStatus, defaultSkillIds, setDefaultSkillIds, enabledSkillsFor, searchStickers, stickerGallery, stickerImage, sendSticker, stickerPayload, stickerIntervals, DAFEIYU_SKILL_ID } from './skills.mjs';
 import { normalizePermission, normalizeAuthorizationUsers, mergeHardDenyRules } from './safety.mjs';
 import { fetchClipboardGif } from './clipboard-gif.mjs';
+import { createWecomQr } from './wecom-qr.mjs';
 
 const json = (res, code, data) => {
   if (res.writableEnded) return;
@@ -102,6 +103,8 @@ async function deliverManual(conv, msg) {
 export function createRouter({ publicDir }) {
   // ---------- SSE ----------
   const sseClients = new Set();
+  // 扫码接入的一次性二维码会话（短生命周期，只在内存里）
+  const wecomQr = createWecomQr();
   const push = (event, data) => { for (const c of sseClients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   const listeners = {
     message: m => push('message', webMessage(m)),
@@ -121,6 +124,7 @@ export function createRouter({ publicDir }) {
     for (const [key, listener] of Object.entries(listeners)) bus.off(key, listener);
     for (const client of sseClients) client.end();
     sseClients.clear();
+    wecomQr.dispose();
   }
 
   function sse(res) {
@@ -495,6 +499,34 @@ export function createRouter({ publicDir }) {
       if (next.botId && next.secret) channel.connect(next);
       log('info', '企业微信配置已保存');
       json(res, 200, { ok: true }); return true;
+    }
+    // ---- 扫码接入：取一次性二维码 ----
+    if (p === '/api/wecom/qr' && method === 'POST') {
+      try { json(res, 200, await wecomQr.start()); }
+      catch (e) { log('warn', '生成企微接入二维码失败:', e.message); json(res, 502, { error: e.message }); }
+      return true;
+    }
+    // ---- 扫码接入：轮询结果；成功后落库并连接 ----
+    if ((m = p.match(/^\/api\/wecom\/qr\/([A-Za-z0-9_-]+)$/)) && method === 'GET') {
+      let result;
+      try { result = await wecomQr.poll(m[1]); }
+      catch (e) {
+        log('warn', '查询企微扫码结果失败:', e.message);
+        json(res, 200, { status: 'waiting', message: '网络异常，正在重试' });
+        return true;
+      }
+      if (result.status === 'success') {
+        const cur = store.getSetting('wecom', {}) || {};
+        store.setSetting('wecom', { ...cur, botId: result.botId, secret: result.secret });
+        bus.emit('status');
+        channel.connect({ botId: result.botId, secret: result.secret })
+          .catch((e) => log('error', '扫码接入后连接失败:', e.message));
+        log('info', '企业微信机器人已通过扫码接入');
+        json(res, 200, { status: 'success', botId: result.botId });
+        return true;
+      }
+      json(res, 200, { status: result.status, message: result.message });
+      return true;
     }
     if (p === '/api/wecom/reconnect' && method === 'POST') {
       const c = store.getSetting('wecom', null);

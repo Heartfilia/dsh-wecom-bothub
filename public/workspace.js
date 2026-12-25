@@ -155,7 +155,7 @@ function renderSettings() {
       <form id="wcForm" class="settings-block" autocomplete="off">
         <div class="field"><label for="wcBot">Bot ID</label><input class="input" id="wcBot" spellcheck="false"></div>
         <div class="field"><label for="wcSecret">Secret</label><input class="input" id="wcSecret" type="password" autocomplete="new-password"></div>
-        <div class="form-actions"><button class="btn primary" id="wcSave">${uiIcon('Plug')}保存并连接</button></div>
+        <div class="form-actions"><button class="btn primary" id="wcSave">${uiIcon('Plug')}保存并连接</button><button class="btn" id="wcScan" type="button">扫码接入</button></div>
       </form>
       <div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>
     </section>
@@ -191,6 +191,7 @@ function renderSettings() {
       $('#wcForm').reset();toast('已保存，正在连接','ok');
     },$('#wcSave'));
   };
+  $('#wcScan').onclick=()=>openWecomScan();
   const reconnect=btn=>runUI(async()=>{await api('POST','/api/wecom/reconnect');toast('正在恢复企微连接','ok');},btn);
   $('#wcReconnect').onclick=e=>reconnect(e.currentTarget);
   $('#wcMock').onclick=e=>{
@@ -243,4 +244,82 @@ function renderLogs(force=false) {
   $('#pauseLog').innerHTML=pausedLogs?`${uiIcon('Play',14)}继续`:`${uiIcon('Pause',14)}暂停`;
   box.innerHTML=logs.map(l=>`<div><time>${fmtTime(l.t)}</time><span class="lv ${esc(l.level)}">${esc(l.level)}</span><span>${esc(l.text)}</span></div>`).join('')||uiEmpty('ScrollText','暂无匹配日志');
   if(follow)box.scrollTop=box.scrollHeight;
+}
+
+// ---------- 扫码接入企业微信机器人 ----------
+// 二维码由服务端向 work.weixin.qq.com 申请，用企业微信 App 扫码后在手机上确认；
+// 成功后服务端直接保存 Bot ID / Secret 并连接，前端只负责轮询状态。
+let qrPollTimer = null;
+
+function closeWecomScan() {
+  clearInterval(qrPollTimer);
+  qrPollTimer = null;
+  closeModal();
+}
+
+function openWecomScan() {
+  const overwrite = S.state?.wecom?.configured
+    ? '<p class="hint">当前已接入机器人，扫码成功后会替换现有的 Bot ID 与 Secret。</p>'
+    : '';
+  openModal(`<div class="mh"><h3>扫码接入企业微信机器人</h3><button class="btn sm" id="qrClose" type="button">关闭</button></div>
+    <div class="mb qr-body">
+      <div class="qr-frame"><img id="qrImg" alt="企业微信扫码授权二维码" width="196" height="196" hidden><p id="qrWait" class="hint">正在生成二维码…</p></div>
+      <div class="qr-copy">
+        <p>用<b>企业微信 App</b> 扫一扫，在手机上确认创建智能机器人。</p>
+        <p class="hint">Bot ID 与 Secret 由企业微信自动下发，成功后自动保存并连接，不需要手动复制。</p>
+        ${overwrite}
+        <p class="hint" id="qrState" role="status"></p>
+        <div class="form-actions"><button class="btn" id="qrRefresh" type="button">刷新二维码</button></div>
+      </div>
+    </div>`);
+  $('#qrClose').onclick = closeWecomScan;
+  $('#qrRefresh').onclick = () => { clearInterval(qrPollTimer); qrPollTimer = null; loadWecomScan(); };
+  // 点遮罩关闭时同样要停掉轮询（openModal 的内联处理只清空 DOM）
+  document.querySelector('.modal-bg')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeWecomScan();
+  });
+  loadWecomScan();
+}
+
+async function loadWecomScan() {
+  const img = $('#qrImg'), wait = $('#qrWait'), state = $('#qrState');
+  if (!img) return;
+  img.hidden = true; wait.hidden = false; wait.textContent = '正在生成二维码…'; state.textContent = '';
+  let started;
+  try { started = await api('POST', '/api/wecom/qr'); }
+  catch (e) {
+    if ($('#qrWait')) { wait.textContent = '生成失败'; state.textContent = e.message; }
+    return;
+  }
+  if (!$('#qrImg')) return; // 等待期间面板被关掉
+  img.src = started.qr;
+  img.hidden = false; wait.hidden = true;
+  const minutes = Math.max(1, Math.round((started.expiresAt - Date.now()) / 60_000));
+  state.textContent = `二维码 ${minutes} 分钟内有效，等待扫码`;
+  clearInterval(qrPollTimer);
+  qrPollTimer = setInterval(() => pollWecomScan(started.id), 2500);
+}
+
+async function pollWecomScan(id) {
+  if (!$('#qrState')) { clearInterval(qrPollTimer); qrPollTimer = null; return; }
+  let result;
+  try { result = await api('GET', `/api/wecom/qr/${id}`); }
+  catch { return; } // 瞬时网络错误不打断轮询
+  if (!$('#qrState')) return;
+  if (result.status === 'success') {
+    clearInterval(qrPollTimer); qrPollTimer = null;
+    closeModal();
+    toast(result.botId ? `已接入机器人 ${result.botId}` : '已接入企业微信机器人', 'ok');
+    await loadState();
+    return;
+  }
+  if (result.status === 'expired' || result.status === 'failed') {
+    clearInterval(qrPollTimer); qrPollTimer = null;
+    $('#qrImg').hidden = true;
+    $('#qrWait').hidden = false;
+    $('#qrWait').textContent = result.status === 'expired' ? '二维码已过期' : '授权未通过';
+    $('#qrState').textContent = result.message || '请点「刷新二维码」重试';
+    return;
+  }
+  $('#qrState').textContent = result.message || '等待扫码确认…';
 }
