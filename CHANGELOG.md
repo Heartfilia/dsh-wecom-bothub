@@ -2,11 +2,21 @@
 
 版本号遵循语义化版本；`1.3.0` 之前的改动未单独整理。
 
+## 1.6.0
+
+- **多平台**：新增飞书、钉钉接入（官方长连接 SDK），与企业微信共用同一个工作台。
+  - `server/platforms/`：平台注册表 + 飞书/钉钉适配器；`server/ingest.mjs` 统一入站、`server/outbound.mjs` 按平台出站。
+  - 会话表新增 `platform` 字段；飞书会话 id 前缀 `fs_`、钉钉 `dd_`，企业微信沿用原 id。
+  - 设置页按平台拆成授权卡片，支持单独连接/断开；企业微信保留扫码接入。
+- **改名**：插件显示名「企微聊天」改为 **WeBotHub**，页面标题与侧栏同步。
+- **统一收件箱**：会话列表与聊天头部用平台色点/标签区分来源。
+- 新增依赖 `@larksuiteoapi/node-sdk`、`dingtalk-stream`；新增平台注册表测试。
+
 ## 1.5.0
 
 - **重命名**：包名、bundle id、客户端模块 id 从 `wecom-bot-hub` 统一改为 `dsh-wecom-bothub`，与 GitHub 仓库一致。
   - 这是安装身份的变化：已安装 1.4.x 的 profile 需要先移除 `dependencies` 与 `dsh.profile.bundles` 里的 `wecom-bot-hub` 条目，再按新包名安装；插件目录里的 `data/` 是运行数据，迁移时记得保留。
-  - 功能、`/wecom` 路由前缀、侧栏「企微聊天」入口、数据库结构均不变。
+  - 功能、`/wecom` 路由前缀、侧栏「WeBotHub」入口、数据库结构均不变。
 
 ## 1.4.0
 

@@ -13,6 +13,8 @@ import { ensureSkills, listSkillsWithStatus, defaultSkillIds, setDefaultSkillIds
 import { normalizePermission, normalizeAuthorizationUsers, mergeHardDenyRules } from './safety.mjs';
 import { fetchClipboardGif } from './clipboard-gif.mjs';
 import { createWecomQr } from './wecom-qr.mjs';
+import { platformStatus, configurePlatform, disconnectPlatform } from './platforms/index.mjs';
+import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
 
 const json = (res, code, data) => {
   if (res.writableEnded) return;
@@ -86,8 +88,8 @@ async function deliverManual(conv, msg) {
     const i = delivery.sent;
     try {
       if (channel.client !== client || conv.mock !== channel.mock) throw new Error('发送通道已更换，已停止后续投递');
-      if (i < text.length) await channel.sendText(conv.chatid, text[i]);
-      else if (!await channel.sendImage(conv.chatid, msg.images[i - text.length])) throw new Error('图片发送失败');
+      if (i < text.length) await sendOutboundText(conv, text[i]);
+      else if (!await sendOutboundImage(conv, msg.images[i - text.length])) throw new Error('图片发送失败');
     } catch (error) {
       const uncertain = error.uncertain || /timeout|timed out|超时|ECONNRESET|socket hang up|连接中断/i.test(`${error.code} ${error.message}`);
       log('error', '人工回复发送失败:', error.message);
@@ -138,6 +140,7 @@ export function createRouter({ publicDir }) {
     const wecom = store.getSetting('wecom', null);
     return {
       wecom: { status: channel.status, text: channel.statusText, configured: !!wecom?.botId, mock: channel.mock },
+      platforms: platformStatus(),
       autoReply: store.getSetting('autoReply', true),
       botName: store.getSetting('botName', '企微助手'),
       stickerFrequency: store.getSetting('stickerFrequency', 'normal'),
@@ -534,6 +537,19 @@ export function createRouter({ publicDir }) {
       channel.connect(c); json(res, 200, { ok: true }); return true;
     }
     if (p === '/api/wecom/mock' && method === 'POST') { const conversation = await channel.connectMock(); json(res, 200, { ok: true, conversation }); return true; }
+
+    // ---- 多平台授权 ----
+    if (p === '/api/platforms' && method === 'GET') { json(res, 200, platformStatus()); return true; }
+    if ((m = p.match(/^\/api\/platforms\/([a-z]+)$/)) && method === 'POST') {
+      try { json(res, 200, { ok: true, platform: await configurePlatform(m[1], body) }); }
+      catch (e) { json(res, 400, { error: e.message }); }
+      return true;
+    }
+    if ((m = p.match(/^\/api\/platforms\/([a-z]+)\/disconnect$/)) && method === 'POST') {
+      try { json(res, 200, { ok: true, platform: await disconnectPlatform(m[1]) }); }
+      catch (e) { json(res, 400, { error: e.message }); }
+      return true;
+    }
     if (p === '/api/mock/inject' && method === 'POST') {
       if (!channel.mock) { json(res, 409, { error: '仅模拟模式允许注入测试消息' }); return true; }
       const frame = { body: { msgid: body.msgid || `mock_${Date.now()}`, chattype: body.chattype || 'single', chatid: body.chatid, from: { userid: body.userid || 'mock_user' }, msgtype: 'text', text: { content: body.text || '' } }, headers: { req_id: 'mock' } };

@@ -1,0 +1,62 @@
+/**
+ * 统一入站：各平台适配器收到消息后都走这里。
+ * 只负责「落库 → 触发 Agent → 把回复发回原平台」，与具体协议无关。
+ */
+import { store, log, bus } from './store.mjs';
+import { dispatchAutoReply } from './engine.mjs';
+import { sendText } from './outbound.mjs';
+
+/**
+ * @param {object} input
+ * @param {'wecom'|'feishu'|'dingtalk'} input.platform
+ * @param {string} input.convId 会话 id（各平台前缀不同）
+ * @param {'single'|'group'} input.type
+ * @param {string} input.chatid 平台侧会话 id，用于回复
+ * @param {string} [input.userId]
+ * @param {string} [input.name]
+ * @param {string} input.text
+ * @param {string} [input.msgid] 平台消息 id，用于去重
+ * @param {string[]} [input.images]
+ */
+export async function ingestIncoming({ platform, convId, type = 'single', chatid, userId = '', name = '', text = '', msgid = '', images = [] }) {
+  if (!text.trim() && !images.length) return;
+  let conv = store.getConversation(convId);
+  if (!conv) conv = store.upsertConversation({ id: convId, type, chatid, userid: userId, name, platform });
+  if (msgid && !store.claimInbound(msgid)) return;
+
+  // source 仍记为 'wecom'：它表示「来自 IM 的对方消息」，历史/未读等查询都按这个约定。
+  const message = store.addMessage({
+    convId,
+    msgid,
+    role: 'user',
+    content: text || '[图片]',
+    source: 'wecom',
+    images,
+    meta: { platform, senderId: userId, ...(name ? { senderName: name } : {}) },
+  });
+  bus.emit('conversation', store.getConversation(convId));
+
+  if (!conv.autoReply || !store.getSetting('autoReply', true)) return;
+  const draft = store.addMessage({
+    convId, role: 'assistant', content: '', source: 'auto:dsh',
+    status: 'streaming', meta: { platform, streaming: true },
+  });
+  try {
+    const result = await dispatchAutoReply(conv, text || '请描述这张图片', images, {
+      messageId: message.id,
+      actorId: userId,
+      internal: false,
+      onDelta: (content) => store.updateMessage(draft.id, { content }),
+    });
+    store.updateMessage(draft.id, {
+      status: 'ok',
+      content: result.text,
+      meta: { platform, tools: result.tools || [], promptId: result.promptId || '', model: result.model || result.provider?.name || '' },
+    });
+    await sendText(conv, result.text);
+  } catch (error) {
+    log('error', `${platform} 自动回复失败（${convId}）:`, error.message);
+    store.updateMessage(draft.id, { status: 'error', content: `回复失败：${error.message}`, error: error.message, meta: { platform } });
+    await sendText(conv, `回复失败：${error.message}`).catch(() => {});
+  }
+}

@@ -158,6 +158,7 @@ function renderSettings() {
         <div class="form-actions"><button class="btn primary" id="wcSave">${uiIcon('Plug')}保存并连接</button><button class="btn" id="wcScan" type="button">扫码接入</button></div>
       </form>
       <div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>
+      ${platformCards(st)}
     </section>
     <section class="settings-pane" data-panel="runtime">
       <div class="section-line settings-footer"><div><h3>自动回复总开关</h3><p class="hint">关闭后所有会话转为人工回复。</p></div>${uiSwitch('swGlobal','自动回复总开关',st.autoReply)}</div>
@@ -193,6 +194,26 @@ function renderSettings() {
   };
   $('#wcScan').onclick=()=>openWecomScan();
   const reconnect=btn=>runUI(async()=>{await api('POST','/api/wecom/reconnect');toast('正在恢复企微连接','ok');},btn);
+  page.querySelectorAll('form[data-platform]').forEach(form => {
+    form.onsubmit = e => {
+      e.preventDefault();
+      const id = form.dataset.platform, body = {};
+      form.querySelectorAll('input[data-key]').forEach(input => { if (input.value.trim()) body[input.dataset.key] = input.value.trim(); });
+      runUI(async () => {
+        const r = await api('POST', `/api/platforms/${id}`, body);
+        toast(r.platform?.status === 'connected' ? `${r.platform.name} 已连接` : `${r.platform?.name || id}：${r.platform?.text || '已保存'}`, r.platform?.status === 'error' ? 'err' : 'ok');
+        await loadState();
+      }, form.querySelector('button[type=submit]'));
+    };
+  });
+  page.querySelectorAll('[data-disconnect]').forEach(btn => {
+    btn.onclick = () => runUI(async () => {
+      await api('POST', `/api/platforms/${btn.dataset.disconnect}/disconnect`);
+      toast('已断开', 'ok');
+      await loadState();
+    }, btn);
+  });
+
   $('#wcReconnect').onclick=e=>reconnect(e.currentTarget);
   $('#wcMock').onclick=e=>{
     if(st.wecom.mock)return reconnect(e.currentTarget);
@@ -221,6 +242,27 @@ function renderSettings() {
   $('#logSearch').oninput=e=>{logSearch=e.target.value;renderLogs(true);};
   $('#logLevel').onchange=e=>{logLevel=e.target.value;renderLogs(true);};
   $('#pauseLog').onclick=()=>{pausedLogs=pausedLogs?null:[...S.logs];renderLogs(!pausedLogs);};
+}
+
+
+// ---------- 多平台授权卡片（企业微信之外） ----------
+function platformCards(st) {
+  return (st.platforms || []).filter((p) => p.id !== 'wecom').map((p) => {
+    const connected = p.status === 'connected';
+    const tag = `<span class="tag ${connected ? 'green' : p.status === 'error' ? 'red' : ''}">${esc(p.text || p.status)}</span>`;
+    if (!p.available) {
+      return `<div class="settings-block platform-card disabled" data-platform="${p.id}">
+        <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>${tag}</div>
+        <p class="hint">${esc(p.note || '暂未支持')}</p></div>`;
+    }
+    const fields = (p.fields || []).map((f) => `<div class="field"><label for="pf-${p.id}-${f.key}">${esc(f.label)}</label>
+      <input class="input" id="pf-${p.id}-${f.key}" data-key="${f.key}" spellcheck="false"${f.secret ? ' type="password" autocomplete="new-password"' : ''} placeholder="${connected ? '已配置，留空保留原值' : ''}"></div>`).join('');
+    return `<form class="settings-block platform-card" data-platform="${p.id}" autocomplete="off">
+      <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>${tag}</div>
+      ${fields}
+      <div class="form-actions"><button class="btn primary" type="submit">${connected ? '重新连接' : '保存并连接'}</button><button class="btn" type="button" data-disconnect="${p.id}" ${connected ? '' : 'disabled'}>断开</button></div>
+    </form>`;
+  }).join('');
 }
 
 function updateConnectionState() {

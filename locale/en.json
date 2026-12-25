@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "WeCom bot hub",
-    "description": "Connect a WeCom smart bot to DSH: long-connection messaging, agent auto-replies with tools, streaming, remote approvals and permission presets, per-conversation models and prompts, plus a web console for manual replies. Opens from the “WeCom chat” item in the DSH sidebar. The bot can call tools at the configured permission tier, and stored credentials sit unencrypted under the plugin's data/ directory."
+    "title": "WeBotHub",
+    "description": "Connect WeCom, Feishu and DingTalk bots to DSH and read every conversation in one inbox: long-connection messaging, agent auto-replies with tools, streaming, remote approvals and permission presets, per-conversation models and prompts, plus a web console for manual replies. Conversations are color-coded per platform. Opens from the “WeBotHub” item in the DSH sidebar. The bot can call tools at the configured permission tier, and stored credentials sit unencrypted under the plugin's data/ directory."
   }
 }

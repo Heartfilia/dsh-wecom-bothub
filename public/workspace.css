@@ -310,3 +310,11 @@
 .qr-copy { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .qr-copy p { margin: 0; }
 @media (max-width: 560px) { .modal .mb.qr-body { flex-direction: column; } .qr-frame { width: 100%; max-width: 196px; margin: 0 auto; } }
+
+/* 多平台授权卡片 */
+.platform-card { border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.platform-card .pc-head { display: flex; align-items: center; gap: 8px; }
+.platform-card .pc-head h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.platform-card .pc-head .pf { width: 8px; height: 8px; }
+.platform-card.disabled { opacity: .65; }
+.platform-card.disabled .pc-head { justify-content: flex-start; }

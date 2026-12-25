@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>企微机器人工作台</title>
+<title>WeBotHub</title>
 <style>
   :root {
     --bg: #ffffff; --bg-soft: #f7f7f8; --bg-hover: #f0f0f2;
@@ -263,6 +263,9 @@
   .modal { background: var(--bg); border-radius: 20px; width: min(660px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow-y: auto; box-shadow: 0 30px 80px rgba(0,0,0,.25); }
   .modal .mh { padding: 20px 24px 8px; display: flex; justify-content: space-between; align-items: center; }
   .modal .mh h3 { font-size: 17px; font-weight: 700; }
+  .pf { width: 7px; height: 7px; border-radius: 50%; background: var(--pf); flex: none; display: inline-block; margin-right: 5px; }
+  .pf-tag { border-color: currentColor; }
+
   .modal .mb { padding: 10px 24px 20px; display: flex; flex-direction: column; gap: 14px; }
   .modal .mf { padding: 14px 24px 20px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); }
   #toasts { position: fixed; right: 22px; bottom: 22px; display: flex; flex-direction: column; gap: 8px; z-index: 200; }
@@ -310,8 +313,8 @@
 </head>
 <body>
 <div id="app">
-  <aside class="convpane" id="convPane" aria-label="企微会话">
-    <div class="ch"><h2>企微会话</h2><div class="pane-actions">
+  <aside class="convpane" id="convPane" aria-label="WeBotHub 会话">
+    <div class="ch"><h2>WeBotHub</h2><div class="pane-actions">
       <button class="iconbtn" id="refreshBtn" title="刷新会话" aria-label="刷新会话">↻</button>
       <details class="hub-menu" id="hubMenu">
         <summary title="工作台管理" aria-label="工作台管理"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
@@ -377,6 +380,10 @@ const fmtTime = (t) => t ? new Date(t).toLocaleTimeString('zh-CN', { hour: '2-di
 const fmtDate = (t) => t ? new Date(t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 const fmtRel = (t) => { if (!t) return ''; const d = Date.now() - t; if (d < 60e3) return '刚刚'; if (d < 3600e3) return `${Math.floor(d / 60e3)} 分钟前`; if (d < 86400e3) return `${Math.floor(d / 3600e3)} 小时前`; return fmtDate(t).slice(0, 5); };
 const initial = (s) => (s || '?').replace(/^[gs]_/, '').trim().charAt(0).toUpperCase() || '?';
+const PLATFORM_FALLBACK = { wecom: { name: '企业微信', color: '#10a37f' }, feishu: { name: '飞书', color: '#3370ff' }, dingtalk: { name: '钉钉', color: '#ff7d00' }, weixin: { name: '微信', color: '#07c160' } };
+const platformMeta = (id) => (S.state?.platforms || []).find(p => p.id === (id || 'wecom')) || PLATFORM_FALLBACK[id] || PLATFORM_FALLBACK.wecom;
+const platformName = (id) => platformMeta(id).name;
+const platformColor = (id) => platformMeta(id).color;
 
 const S = { state: null, view: 'chat', convId: null, messages: [], convApprovals: [], logs: [], rules: null, composerMode: 'manual', search: '', convOpen: !matchMedia('(max-width: 680px)').matches };
 
@@ -454,7 +461,7 @@ function renderConvList() {
   $('#convList').innerHTML = list.map((c) => `
     <div class="conv ${c.type === 'group' ? 'group' : ''} ${c.id === S.convId ? 'active' : ''}" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="${esc(convName(c))}">
       <div class="av">${esc(initial(convName(c)))}</div>
-      <div class="cb"><div class="cn"><span class="conv-name" title="${esc(convName(c))}">${esc(convName(c))}</span><span class="flag ${S.state.autoReply && c.autoReply ? '' : 'off'}" title="${!S.state.autoReply ? '全局自动回复已关闭' : c.autoReply ? '自动回复' : '人工回复'}"></span></div><div class="cp">${esc((c.lastText || '').slice(0, 40))}</div></div>
+      <div class="cb"><div class="cn"><span class="pf" style="--pf:${esc(platformColor(c.platform))}" title="${esc(platformName(c.platform))}"></span><span class="conv-name" title="${esc(convName(c))}">${esc(convName(c))}</span><span class="flag ${S.state.autoReply && c.autoReply ? '' : 'off'}" title="${!S.state.autoReply ? '全局自动回复已关闭' : c.autoReply ? '自动回复' : '人工回复'}"></span></div><div class="cp">${esc((c.lastText || '').slice(0, 40))}</div></div>
       <div class="cm">${fmtRel(c.lastTime)}${c.unread ? `<div class="unread" style="margin-top:4px">${c.unread}</div>` : ''}</div>
       <button class="rename" data-rename="${esc(c.id)}" title="修改备注" aria-label="修改备注">${modelUI.icon('Pencil',14)}</button>
     </div>`).join('');
@@ -502,7 +509,7 @@ function renderChatHead() {
   const wasOpen = $('#chatOptions')?.open || false;
   const perms = (S.state.permissionCatalog?.options || []).filter((o) => ['read-only', 'workspace-write'].includes(o.value));
   head.innerHTML = `
-    ${toggle}<div class="who"><div class="nm" title="${esc(convName(c))}">${esc(convName(c))}</div><span class="tag">${c.type === 'group' ? '群聊' : '单聊'}</span></div>
+    ${toggle}<div class="who"><div class="nm" title="${esc(convName(c))}">${esc(convName(c))}</div><span class="tag">${c.type === 'group' ? '群聊' : '单聊'}</span><span class="tag pf-tag" style="color:${platformColor(c.platform)}" title="接入平台">${esc(platformName(c.platform))}</span></div>
     ${c.type === 'group' ? `<button class="iconbtn" id="showMembers" aria-label="群成员与记忆" title="群成员与记忆">${uiIcon('Users',18)}</button>` : ''}
     <div class="auto-control"><span>${S.state.autoReply ? '自动回复' : '全局已关闭'}</span><button class="switch ${c.autoReply && S.state.autoReply ? 'on' : ''}" id="swAuto" role="switch" aria-checked="${!!(c.autoReply && S.state.autoReply)}" aria-label="自动回复" ${S.state.autoReply ? '' : 'disabled'}></button></div>
     <details class="chat-options" id="chatOptions" ${wasOpen ? 'open' : ''}><summary aria-label="会话设置" title="会话设置">${modelUI.icon('SlidersHorizontal')}<span>会话设置</span></summary><div class="options-panel">

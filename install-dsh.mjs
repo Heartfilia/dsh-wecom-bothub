@@ -53,7 +53,7 @@ function install() {
       throw error;
     }
   } else if (!existing) fs.symlinkSync(root,link,'dir');
-  console.log('插件已就绪。请保留当前目录，重新打开 DSH Desktop，进入「企微聊天」。');
+  console.log('插件已就绪。请保留当前目录，重新打开 DSH Desktop，进入「WeBotHub」。');
 }
 
 try { install(); } catch (e) { console.error('安装未完成：'+e.message); process.exitCode = 1; }

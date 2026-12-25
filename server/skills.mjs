@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { store, bus, log, isMockConversation } from './store.mjs';
 import { channel } from './channel.mjs';
+import { sendImage as sendOutboundImage } from './outbound.mjs';
 import { stickerCatalog } from './sticker-catalog.mjs';
 import { chooseSticker } from './sticker-scenes.mjs';
 
@@ -225,7 +226,7 @@ export async function sendSticker(skillId, conv, args = {}, { signal, turn, rota
   }
   const mock = isMockConversation(conv.id);
   if (channel.mock && !mock) throw new Error('模拟模式不能向正式会话发送图片');
-  const sent = mock ? true : await channel.sendImage(conv.chatid, dataUrl, { signal });
+  const sent = mock ? true : await sendOutboundImage(conv, dataUrl, { signal });
   if (!sent) throw new Error('企微发送通道未连接');
   store.addMessage({
     convId: conv.id, role: 'assistant', content: '', source: 'auto:skill', images: [dataUrl],
