@@ -194,6 +194,12 @@ export const channel = {
   },
 
   async handle(frame) {
+    // 兜底：能收到消息说明长连接可用，即使没等到 authenticated 事件也不该继续显示「连接中」
+    if (!this.mock && this.status !== 'connected') {
+      this.status = 'connected';
+      this.statusText = '已连接 · 等待消息';
+      bus.emit('status');
+    }
     if (this.mock && frame.body?.msgid) frame = { ...frame, body: { ...frame.body, msgid: `mock:${frame.body.msgid}` } };
     const body = frame.body;
     if (!body || !store.claimInbound(body.msgid)) return;
@@ -302,6 +308,7 @@ export const channel = {
       }
       // streamReply 已在原消息中收尾，外层只记录故障，不再创建第二条企微回复。
       log('error', '自动回复失败:', e.message);
+      store.setSetting('diag:lastError', { at: Date.now(), where: 'wecom', message: e.message, stack: String(e.stack || '').slice(0, 2000) });
       store.updateMessage(draft.id, { status: e.uncertain ? 'unknown' : 'error', content: e.undeliveredText || `自动回复失败：${e.message}`, error: e.message,
         meta: e.uncertain ? { deliveryUnknown: true } : {} });
     }

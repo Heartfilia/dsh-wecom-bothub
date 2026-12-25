@@ -57,6 +57,7 @@ export async function ingestIncoming({ platform, convId, type = 'single', chatid
     await sendText(conv, result.text);
   } catch (error) {
     log('error', `${platform} 自动回复失败（${convId}）:`, error.message);
+    store.setSetting('diag:lastError', { at: Date.now(), where: platform, message: error.message, stack: String(error.stack || '').slice(0, 2000) });
     store.updateMessage(draft.id, { status: 'error', content: `回复失败：${error.message}`, error: error.message, meta: { platform } });
     await sendText(conv, `回复失败：${error.message}`).catch(() => {});
   }

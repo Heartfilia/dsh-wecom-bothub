@@ -92,7 +92,9 @@ export function installWebTools(agentCtx, api, scope) {
     } catch (e) { result.errors.push(`${toolName}: ${e.message}`); }
   };
   install('fetch', 'web_fetch', () => api.applyWebFetchTool(agentCtx, 30_000, 100_000));
-  install('search', 'web_search', () => api.applyWebSearchTool(agentCtx, 8, 4, 800, 30_000, result.fetch));
+  // DSH 0.3 起第 6 个参数是 (scope) => boolean，不再是布尔值：传布尔会在组装提示词时抛
+  // "fetchOffered is not a function"，导致整轮回复失败。
+  install('search', 'web_search', () => api.applyWebSearchTool(agentCtx, 8, 4, 800, 30_000, () => result.fetch));
   return result;
 }
 
