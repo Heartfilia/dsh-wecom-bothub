@@ -6,22 +6,25 @@ import { store, bus, log } from '../store.mjs';
 import { channel } from '../channel.mjs';
 import { feishu } from './feishu.mjs';
 import { dingtalk } from './dingtalk.mjs';
+import { platformSettings, savePlatformSettings } from '../platform-settings.mjs';
+
+export { platformSettings, savePlatformSettings };
 
 export const PLATFORMS = [
   {
-    id: 'wecom', name: '企业微信', color: '#10a37f', auth: 'qr', available: true,
+    id: 'wecom', name: '企业微信', color: '#10a37f', auth: 'qr', qr: true, available: true,
     fields: [{ key: 'botId', label: 'Bot ID' }, { key: 'secret', label: 'Secret', secret: true }],
   },
   {
-    id: 'feishu', name: '飞书', color: '#3370ff', auth: 'app', available: true,
+    id: 'feishu', name: '飞书', color: '#3370ff', auth: 'app', qr: true, available: true,
     fields: [{ key: 'appId', label: 'App ID' }, { key: 'appSecret', label: 'App Secret', secret: true }],
   },
   {
-    id: 'dingtalk', name: '钉钉', color: '#ff7d00', auth: 'app', available: true,
+    id: 'dingtalk', name: '钉钉', color: '#ff7d00', auth: 'app', qr: true, available: true,
     fields: [{ key: 'clientId', label: 'Client ID' }, { key: 'clientSecret', label: 'Client Secret', secret: true }],
   },
   {
-    id: 'weixin', name: '微信', color: '#07c160', auth: 'none', available: false,
+    id: 'weixin', name: '微信', color: '#07c160', auth: 'none', qr: false, available: false,
     fields: [], note: '个人微信需要 ilink 协议，暂未接入；可先用企业微信或企业微信客服。',
   },
 ];
@@ -46,15 +49,15 @@ export function platformStatus() {
   const wecom = store.getSetting('wecom', null);
   return PLATFORMS.map((meta) => {
     if (meta.id === 'wecom') {
-      return { ...meta, status: channel.status, text: channel.statusText, configured: !!wecom?.botId, mock: channel.mock };
+      return { ...meta, status: channel.status, text: channel.statusText, configured: !!wecom?.botId, mock: channel.mock, settings: platformSettings('wecom') };
     }
     if (!meta.available) {
-      return { ...meta, status: 'unavailable', text: meta.note || '暂未支持', configured: false };
+      return { ...meta, status: 'unavailable', text: meta.note || '暂未支持', configured: false, settings: platformSettings(meta.id) };
     }
     const adapter = meta.id === 'feishu' ? feishu : dingtalk;
     const state = adapter.status();
     const cfg = configs[meta.id] || {};
-    return { ...meta, status: state.status, text: state.text, configured: !!cfg[meta.fields[0].key] };
+    return { ...meta, status: state.status, text: state.text, configured: !!cfg[meta.fields[0].key], settings: platformSettings(meta.id) };
   });
 }
 

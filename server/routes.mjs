@@ -13,7 +13,8 @@ import { ensureSkills, listSkillsWithStatus, defaultSkillIds, setDefaultSkillIds
 import { normalizePermission, normalizeAuthorizationUsers, mergeHardDenyRules } from './safety.mjs';
 import { fetchClipboardGif } from './clipboard-gif.mjs';
 import { createWecomQr } from './wecom-qr.mjs';
-import { platformStatus, configurePlatform, disconnectPlatform } from './platforms/index.mjs';
+import { platformStatus, configurePlatform, disconnectPlatform, savePlatformSettings } from './platforms/index.mjs';
+import { createPlatformQr } from './platforms/qr.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
 
 const json = (res, code, data) => {
@@ -107,6 +108,7 @@ export function createRouter({ publicDir }) {
   const sseClients = new Set();
   // 扫码接入的一次性二维码会话（短生命周期，只在内存里）
   const wecomQr = createWecomQr();
+  const platformQr = createPlatformQr();
   const push = (event, data) => { for (const c of sseClients) c.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   const listeners = {
     message: m => push('message', webMessage(m)),
@@ -127,6 +129,7 @@ export function createRouter({ publicDir }) {
     for (const client of sseClients) client.end();
     sseClients.clear();
     wecomQr.dispose();
+    platformQr.dispose();
   }
 
   function sse(res) {
@@ -548,6 +551,57 @@ export function createRouter({ publicDir }) {
     if ((m = p.match(/^\/api\/platforms\/([a-z]+)\/disconnect$/)) && method === 'POST') {
       try { json(res, 200, { ok: true, platform: await disconnectPlatform(m[1]) }); }
       catch (e) { json(res, 400, { error: e.message }); }
+      return true;
+    }
+
+    // ---- 飞书 / 钉钉扫码接入 ----
+    if ((m = p.match(/^\/api\/platforms\/([a-z]+)\/qr$/)) && method === 'POST') {
+      try {
+        const started = m[1] === 'feishu' ? await platformQr.startFeishu()
+          : m[1] === 'dingtalk' ? await platformQr.startDingtalk()
+            : null;
+        if (!started) { json(res, 400, { error: '该平台不支持扫码接入' }); return true; }
+        json(res, 200, { id: started.sid, qr: started.qr, expiresAt: started.expiresAt });
+      } catch (e) {
+        log('warn', `${m[1]} 扫码取码失败:`, e.message);
+        json(res, 502, { error: e.message });
+      }
+      return true;
+    }
+    if ((m = p.match(/^\/api\/platforms\/([a-z]+)\/qr\/([A-Za-z0-9_-]+)$/)) && method === 'GET') {
+      const platform = m[1];
+      let result;
+      try {
+        result = platform === 'feishu' ? await platformQr.pollFeishu(m[2])
+          : platform === 'dingtalk' ? await platformQr.pollDingtalk(m[2])
+            : { status: 'failed', message: '该平台不支持扫码接入' };
+      } catch (e) {
+        log('warn', `${platform} 扫码结果查询失败:`, e.message);
+        json(res, 200, { status: 'waiting', message: '网络异常，正在重试' });
+        return true;
+      }
+      if (result.status === 'success') {
+        const saved = await configurePlatform(platform, result.credentials).catch((e) => {
+          log('error', `${platform} 扫码后连接失败:`, e.message);
+          return null;
+        });
+        json(res, 200, { status: 'success', name: saved?.name || platform, platform: saved });
+        return true;
+      }
+      json(res, 200, { status: result.status, message: result.message });
+      return true;
+    }
+
+    // ---- 平台行为设置（机器人名 / 自动回复 / 审批使用者）----
+    if ((m = p.match(/^\/api\/platforms\/([a-z]+)\/settings$/)) && method === 'POST') {
+      try {
+        const saved = savePlatformSettings(m[1], {
+          ...(body.botName !== undefined ? { botName: body.botName } : {}),
+          ...(body.autoReply !== undefined ? { autoReply: body.autoReply } : {}),
+          ...(body.authorizationUsers !== undefined ? { authorizationUsers: normalizeAuthorizationUsers(body.authorizationUsers) } : {}),
+        });
+        json(res, 200, { ok: true, settings: saved, platforms: platformStatus() });
+      } catch (e) { json(res, 400, { error: e.message }); }
       return true;
     }
     if (p === '/api/mock/inject' && method === 'POST') {

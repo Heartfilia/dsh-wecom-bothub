@@ -5,6 +5,7 @@
 import { store, log, bus } from './store.mjs';
 import { dispatchAutoReply } from './engine.mjs';
 import { sendText } from './outbound.mjs';
+import { platformSettings } from './platform-settings.mjs';
 
 /**
  * @param {object} input
@@ -36,7 +37,7 @@ export async function ingestIncoming({ platform, convId, type = 'single', chatid
   });
   bus.emit('conversation', store.getConversation(convId));
 
-  if (!conv.autoReply || !store.getSetting('autoReply', true)) return;
+  if (!conv.autoReply || !platformSettings(platform).autoReply) return;
   const draft = store.addMessage({
     convId, role: 'assistant', content: '', source: 'auto:dsh',
     status: 'streaming', meta: { platform, streaming: true },

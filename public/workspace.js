@@ -148,22 +148,16 @@ let settingsTab='connection', logLevel='all', logSearch='', pausedLogs=null;
 function renderSettings() {
   if(S.view!=='settings')return;
   const page=$('#settingsPage'), st=S.state;
+  const platforms = st.platforms || [];
+  const tabs = [...platforms.map((p) => [`p:${p.id}`, p.name]), ['runtime', '运行设置'], ['logs', '运行日志']];
+  if (!tabs.some(([key]) => key === settingsTab)) settingsTab = platforms[0] ? `p:${platforms[0].id}` : 'runtime';
   page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span id="connectionState"></span></header>
-    ${uiTabs([['connection','企微连接'],['runtime','运行设置'],['logs','运行日志']],settingsTab)}
-    <section class="settings-pane" data-panel="connection">
-      <div class="connection-summary"><span class="model-symbol">${uiIcon('Radio',20)}</span><div class="entry-main"><h3>企业微信机器人</h3><div class="hint" id="wcStatus"></div></div><button class="btn" id="wcReconnect">${uiIcon('RefreshCw')}重新连接</button></div>
-      <form id="wcForm" class="settings-block" autocomplete="off">
-        <div class="field"><label for="wcBot">Bot ID</label><input class="input" id="wcBot" spellcheck="false"></div>
-        <div class="field"><label for="wcSecret">Secret</label><input class="input" id="wcSecret" type="password" autocomplete="new-password"></div>
-        <div class="form-actions"><button class="btn primary" id="wcSave">${uiIcon('Plug')}保存并连接</button><button class="btn" id="wcScan" type="button">扫码接入</button></div>
-      </form>
-      <div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>
-      ${platformCards(st)}
-    </section>
+    ${uiTabs(tabs, settingsTab)}
+    ${platforms.map((p) => platformPane(p)).join('')}
     <section class="settings-pane" data-panel="runtime">
-      <div class="section-line settings-footer"><div><h3>自动回复总开关</h3><p class="hint">关闭后所有会话转为人工回复。</p></div>${uiSwitch('swGlobal','自动回复总开关',st.autoReply)}</div>
+      <div class="section-line settings-footer"><div><h3>默认自动回复</h3><p class="hint">平台里没有单独设置时，跟随这里。</p></div>${uiSwitch('swGlobal', '默认自动回复', st.autoReply)}</div>
       <form class="settings-block" id="generalForm">
-        <div class="field"><label for="botName">企微群聊中的机器人名称</label><input class="input" id="botName" maxlength="64" required value="${esc(st.botName)}"></div>
+        <div class="field"><label for="botName">默认机器人名称</label><input class="input" id="botName" maxlength="64" required value="${esc(st.botName)}"></div>
         <div class="field"><label for="inCwd">DSH Agent 工作目录</label><input class="input" id="inCwd" value="${esc(st.defaults.dshCwd)}" placeholder="默认工作区"></div>
         <div class="field"><label for="inPerm">默认权限档位</label><select class="select" id="inPerm">${st.permissionCatalog.options.filter(o=>['read-only','workspace-write'].includes(o.value)).map(o=>`<option value="${esc(o.value)}" ${o.value===st.defaults.permission?'selected':''}>${esc(o.name)}</option>`).join('')||'<option value="">未连接 DSH</option>'}</select></div>
         <div class="form-actions"><button class="btn primary" id="btnSaveGeneral">${uiIcon('Save')}保存设置</button></div>
@@ -182,18 +176,31 @@ function renderSettings() {
   }
   page.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>select(b.dataset.tab));
   select(settingsTab);updateConnectionState();
-  $('#wcForm').onsubmit=e=>{
-    e.preventDefault();
-    const botId=$('#wcBot').value.trim(),secret=$('#wcSecret').value.trim();
-    if(!botId&&!secret)return toast('请填写要更新的连接信息','err');
-    if(!st.wecom.configured && (!botId||!secret))return toast('首次连接需要 Bot ID 和 Secret','err');
-    runUI(async()=>{
-      await api('POST','/api/wecom',{...(botId?{botId}:{}),...(secret?{secret}:{})});
-      $('#wcForm').reset();toast('已保存，正在连接','ok');
-    },$('#wcSave'));
-  };
-  $('#wcScan').onclick=()=>openWecomScan();
-  const reconnect=btn=>runUI(async()=>{await api('POST','/api/wecom/reconnect');toast('正在恢复企微连接','ok');},btn);
+  page.querySelectorAll('[data-scan]').forEach((btn) => {
+    btn.onclick = () => btn.dataset.scan === 'wecom' ? openWecomScan() : openPlatformScan(btn.dataset.scan);
+  });
+  page.querySelectorAll('form[data-pf-settings]').forEach((form) => {
+    const toggle = form.querySelector('[role="switch"]');
+    if (toggle) toggle.onclick = () => {
+      const on = !toggle.classList.contains('on');
+      toggle.classList.toggle('on', on);
+      toggle.setAttribute('aria-checked', String(on));
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const id = form.dataset.pfSettings;
+      const body = {
+        botName: form.querySelector('[data-set="botName"]').value,
+        authorizationUsers: form.querySelector('[data-set="authorizationUsers"]').value,
+        autoReply: !!form.querySelector('[role="switch"]')?.classList.contains('on'),
+      };
+      runUI(async () => {
+        await api('POST', `/api/platforms/${id}/settings`, body);
+        toast('平台设置已保存', 'ok');
+        await loadState();
+      }, form.querySelector('button[type=submit]'));
+    };
+  });
   page.querySelectorAll('form[data-platform]').forEach(form => {
     form.onsubmit = e => {
       e.preventDefault();
@@ -215,7 +222,7 @@ function renderSettings() {
   });
 
   $('#wcReconnect').onclick=e=>reconnect(e.currentTarget);
-  $('#wcMock').onclick=e=>{
+  if ($('#wcMock')) $('#wcMock').onclick=e=>{
     if(st.wecom.mock)return reconnect(e.currentTarget);
     if(st.wecom.status==='connected'&&!confirm('切换到模拟模式会断开当前企微连接，确定切换？'))return;
     runUI(async()=>{
@@ -245,38 +252,50 @@ function renderSettings() {
 }
 
 
-// ---------- 多平台授权卡片（企业微信之外） ----------
-function platformCards(st) {
-  return (st.platforms || []).filter((p) => p.id !== 'wecom').map((p) => {
-    const connected = p.status === 'connected';
-    const tag = `<span class="tag ${connected ? 'green' : p.status === 'error' ? 'red' : ''}">${esc(p.text || p.status)}</span>`;
-    if (!p.available) {
-      return `<div class="settings-block platform-card disabled" data-platform="${p.id}">
-        <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>${tag}</div>
-        <p class="hint">${esc(p.note || '暂未支持')}</p></div>`;
-    }
-    const fields = (p.fields || []).map((f) => `<div class="field"><label for="pf-${p.id}-${f.key}">${esc(f.label)}</label>
-      <input class="input" id="pf-${p.id}-${f.key}" data-key="${f.key}" spellcheck="false"${f.secret ? ' type="password" autocomplete="new-password"' : ''} placeholder="${connected ? '已配置，留空保留原值' : ''}"></div>`).join('');
-    return `<form class="settings-block platform-card" data-platform="${p.id}" autocomplete="off">
-      <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>${tag}</div>
-      ${fields}
-      <div class="form-actions"><button class="btn primary" type="submit">${connected ? '重新连接' : '保存并连接'}</button><button class="btn" type="button" data-disconnect="${p.id}" ${connected ? '' : 'disabled'}>断开</button></div>
-    </form>`;
-  }).join('');
+// ---------- 每个平台一块：授权 + 行为设置 ----------
+function platformPane(p) {
+  const s = p.settings || {};
+  const connected = p.status === 'connected';
+  const tag = `<span class="tag ${connected ? 'green' : p.status === 'error' ? 'red' : ''}">${esc(p.text || p.status)}</span>`;
+  const credentials = p.available ? `<form class="settings-block" data-platform="${p.id}" autocomplete="off">
+      ${(p.fields || []).map((f) => `<div class="field"><label for="pf-${p.id}-${f.key}">${esc(f.label)}</label><input class="input" id="pf-${p.id}-${f.key}" data-key="${f.key}" spellcheck="false"${f.secret ? ' type="password" autocomplete="new-password"' : ''} placeholder="${connected ? '已配置，留空保留原值' : '未配置'}"></div>`).join('')}
+      <div class="form-actions">
+        <button class="btn primary" type="submit">${uiIcon('Plug')}保存并连接</button>
+        ${p.qr ? `<button class="btn" type="button" data-scan="${p.id}">扫码接入</button>` : ''}
+        <button class="btn" type="button" data-disconnect="${p.id}" ${connected ? '' : 'disabled'}>断开</button>
+      </div>
+    </form>`
+    : `<p class="hint">${esc(p.note || '暂未支持')}</p>`;
+  return `<section class="settings-pane" data-panel="p:${p.id}">
+      <div class="connection-summary"><span class="model-symbol"><span class="pf" style="--pf:${p.color}"></span></span><div class="entry-main"><h3>${esc(p.name)}</h3><div class="hint">${esc(p.text || '')}</div></div>${tag}</div>
+      ${credentials}
+      <form class="settings-block" data-pf-settings="${p.id}">
+        <div class="field"><label for="pf-${p.id}-name">机器人名称</label><input class="input" id="pf-${p.id}-name" data-set="botName" maxlength="64" value="${esc(s.botName || '')}" placeholder="群里 @ 机器人时使用的名字"></div>
+        <div class="section-line settings-footer"><div><h3>自动回复</h3><p class="hint">关闭后该平台只记录消息，不自动回复。</p></div>${uiSwitch(`pfAuto-${p.id}`, '自动回复', s.autoReply, !p.available)}</div>
+        <div class="field"><label for="pf-${p.id}-auth">审批授权使用者</label><input class="input" id="pf-${p.id}-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"></div>
+        <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Save')}保存平台设置</button></div>
+      </form>
+      ${p.id === 'wecom' ? `<div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>` : ''}
+    </section>`;
 }
 
 function updateConnectionState() {
-  if(S.view!=='settings'||!$('#wcStatus'))return;
-  const {wecom:w,autoReply,engine}=S.state, status=$('#connectionState');
-  status.className='tag '+(w.mock?'amber':w.status==='connected'?'green':w.status==='error'?'red':'');
-  status.textContent=w.mock?'模拟模式':({connected:'企微已连接',connecting:'连接中',error:'连接失败',disconnected:'未连接'})[w.status]||w.text;
-  $('#wcStatus').textContent=w.text;
-  $('#wcReconnect').disabled=!w.configured||w.status==='connecting';
-  for(const field of [$('#wcBot'),$('#wcSecret')])field.placeholder=w.configured?'已配置，留空保留原值':'未配置';
-  $('#wcMock').textContent=w.mock?(w.configured?'恢复企微连接':'模拟模式中'):'切换为模拟模式';
-  $('#wcMock').disabled=w.mock&&!w.configured;
-  $('#swGlobal').classList.toggle('on',autoReply);$('#swGlobal').setAttribute('aria-checked',String(autoReply));
-  $('#engineState').textContent=engine.dsh.available?`已连接 · ${engine.dsh.sessions??0} 个会话 · ${engine.dsh.pendingApprovals??0} 项待审批`:'未连接';
+  if (S.view !== 'settings') return;
+  const { wecom: w, autoReply, engine } = S.state;
+  const status = $('#connectionState');
+  if (status) {
+    status.className = 'tag ' + (w.mock ? 'amber' : w.status === 'connected' ? 'green' : w.status === 'error' ? 'red' : '');
+    status.textContent = w.mock ? '模拟模式' : ({ connected: '企微已连接', connecting: '连接中', error: '连接失败', disconnected: '未连接' })[w.status] || w.text;
+  }
+  const mock = $('#wcMock');
+  if (mock) {
+    mock.textContent = w.mock ? (w.configured ? '恢复企微连接' : '模拟模式中') : '切换为模拟模式';
+    mock.disabled = w.mock && !w.configured;
+  }
+  const sw = $('#swGlobal');
+  if (sw) { sw.classList.toggle('on', autoReply); sw.setAttribute('aria-checked', String(autoReply)); }
+  const engineState = $('#engineState');
+  if (engineState) engineState.textContent = engine.dsh.available ? `已连接 · ${engine.dsh.sessions ?? 0} 个会话 · ${engine.dsh.pendingApprovals ?? 0} 项待审批` : '未连接';
 }
 
 function renderLogs(force=false) {
@@ -288,75 +307,81 @@ function renderLogs(force=false) {
   if(follow)box.scrollTop=box.scrollHeight;
 }
 
-// ---------- 扫码接入企业微信机器人 ----------
-// 二维码由服务端向 work.weixin.qq.com 申请，用企业微信 App 扫码后在手机上确认；
-// 成功后服务端直接保存 Bot ID / Secret 并连接，前端只负责轮询状态。
-let qrPollTimer = null;
+// ---------- 扫码接入（企业微信 / 飞书 / 钉钉共用） ----------
+let scanTimer = null, scanPlatform = '';
 
-function closeWecomScan() {
-  clearInterval(qrPollTimer);
-  qrPollTimer = null;
+function closeScan() {
+  clearInterval(scanTimer);
+  scanTimer = null;
   closeModal();
 }
 
-function openWecomScan() {
-  const overwrite = S.state?.wecom?.configured
-    ? '<p class="hint">当前已接入机器人，扫码成功后会替换现有的 Bot ID 与 Secret。</p>'
+function openWecomScan() { openScan('wecom'); }
+function openPlatformScan(platform) { openScan(platform); }
+
+function openScan(platform) {
+  scanPlatform = platform;
+  const info = (S.state.platforms || []).find((x) => x.id === platform) || {};
+  const name = info.name || '机器人';
+  const overwrite = info.configured
+    ? '<p class="hint">当前已接入，扫码成功后会替换现有凭据。</p>'
     : '';
-  openModal(`<div class="mh"><h3>扫码接入企业微信机器人</h3><button class="btn sm" id="qrClose" type="button">关闭</button></div>
+  openModal(`<div class="mh"><h3>扫码接入${esc(name)}机器人</h3><button class="btn sm" id="qrClose" type="button">关闭</button></div>
     <div class="mb qr-body">
-      <div class="qr-frame"><img id="qrImg" alt="企业微信扫码授权二维码" width="196" height="196" hidden><p id="qrWait" class="hint">正在生成二维码…</p></div>
+      <div class="qr-frame"><img id="qrImg" alt="${esc(name)}扫码授权二维码" width="196" height="196" hidden><p id="qrWait" class="hint">正在生成二维码…</p></div>
       <div class="qr-copy">
-        <p>用<b>企业微信 App</b> 扫一扫，在手机上确认创建智能机器人。</p>
-        <p class="hint">Bot ID 与 Secret 由企业微信自动下发，成功后自动保存并连接，不需要手动复制。</p>
+        <p>用${esc(name)} App 扫一扫，在手机上确认创建机器人。</p>
+        <p class="hint">凭据由平台自动下发，成功后自动保存并连接，不需要手动复制。</p>
         ${overwrite}
         <p class="hint" id="qrState" role="status"></p>
         <div class="form-actions"><button class="btn" id="qrRefresh" type="button">刷新二维码</button></div>
       </div>
     </div>`);
-  $('#qrClose').onclick = closeWecomScan;
-  $('#qrRefresh').onclick = () => { clearInterval(qrPollTimer); qrPollTimer = null; loadWecomScan(); };
-  // 点遮罩关闭时同样要停掉轮询（openModal 的内联处理只清空 DOM）
+  $('#qrClose').onclick = closeScan;
+  $('#qrRefresh').onclick = () => { clearInterval(scanTimer); scanTimer = null; loadScan(); };
   document.querySelector('.modal-bg')?.addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) closeWecomScan();
+    if (e.target === e.currentTarget) closeScan();
   });
-  loadWecomScan();
+  loadScan();
 }
 
-async function loadWecomScan() {
+async function loadScan() {
   const img = $('#qrImg'), wait = $('#qrWait'), state = $('#qrState');
   if (!img) return;
   img.hidden = true; wait.hidden = false; wait.textContent = '正在生成二维码…'; state.textContent = '';
   let started;
-  try { started = await api('POST', '/api/wecom/qr'); }
-  catch (e) {
+  try {
+    started = await api('POST', scanPlatform === 'wecom' ? '/api/wecom/qr' : `/api/platforms/${scanPlatform}/qr`);
+  } catch (e) {
     if ($('#qrWait')) { wait.textContent = '生成失败'; state.textContent = e.message; }
     return;
   }
-  if (!$('#qrImg')) return; // 等待期间面板被关掉
+  if (!$('#qrImg')) return;
   img.src = started.qr;
   img.hidden = false; wait.hidden = true;
   const minutes = Math.max(1, Math.round((started.expiresAt - Date.now()) / 60_000));
   state.textContent = `二维码 ${minutes} 分钟内有效，等待扫码`;
-  clearInterval(qrPollTimer);
-  qrPollTimer = setInterval(() => pollWecomScan(started.id), 2500);
+  clearInterval(scanTimer);
+  scanTimer = setInterval(() => pollScan(started.id), 2500);
 }
 
-async function pollWecomScan(id) {
-  if (!$('#qrState')) { clearInterval(qrPollTimer); qrPollTimer = null; return; }
+async function pollScan(id) {
+  if (!$('#qrState')) { clearInterval(scanTimer); scanTimer = null; return; }
+  const path = scanPlatform === 'wecom' ? `/api/wecom/qr/${id}` : `/api/platforms/${scanPlatform}/qr/${id}`;
   let result;
-  try { result = await api('GET', `/api/wecom/qr/${id}`); }
-  catch { return; } // 瞬时网络错误不打断轮询
+  try { result = await api('GET', path); }
+  catch { return; }
   if (!$('#qrState')) return;
   if (result.status === 'success') {
-    clearInterval(qrPollTimer); qrPollTimer = null;
+    clearInterval(scanTimer); scanTimer = null;
+    const info = (S.state.platforms || []).find((x) => x.id === scanPlatform) || {};
     closeModal();
-    toast(result.botId ? `已接入机器人 ${result.botId}` : '已接入企业微信机器人', 'ok');
+    toast(`已接入 ${result.name || info.name || ''} 机器人`, 'ok');
     await loadState();
     return;
   }
   if (result.status === 'expired' || result.status === 'failed') {
-    clearInterval(qrPollTimer); qrPollTimer = null;
+    clearInterval(scanTimer); scanTimer = null;
     $('#qrImg').hidden = true;
     $('#qrWait').hidden = false;
     $('#qrWait').textContent = result.status === 'expired' ? '二维码已过期' : '授权未通过';

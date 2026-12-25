@@ -10,6 +10,7 @@ import { dispatchAutoReply, getDshEngine, listAllModels, modelLabelOf, isDshMode
 import { hardDenial, normalizePermission, isAuthorizationUser } from './safety.mjs';
 import { identityForCommand } from './public-identity.mjs';
 import { messageText } from './message-content.mjs';
+import { platformSettings } from './platform-settings.mjs';
 
 export function chunkText(text) {
   const parts = [];
@@ -226,7 +227,7 @@ export const channel = {
 
     const t = text.trim();
     // 只识别当前正文里的命令，保留原文和引用用于显示及普通问答。
-    const mention = `@${store.getSetting('botName', '企微助手')}`;
+    const mention = `@${platformSettings('wecom').botName}`;
     const addressed = body.chattype === 'group' && t.startsWith(mention) && /^\s/.test(t.slice(mention.length));
     const lower = (addressed ? t.slice(mention.length).trimStart() : t).toLowerCase();
     if (lower === '/help' || lower === 'help' || lower === '帮助') return this.cmdHelp(frame);
@@ -247,13 +248,13 @@ export const channel = {
     if (decision) return this.cmdDecide(frame, convId, pending, decision.outcome, decision);
     if (command) {
       const [, simple, setting, arg = ''] = command;
-      if (body.chattype === 'group' && (arg || (simple && simple !== 'status')) && !isAuthorizationUser(actorId, store.getSetting('authorizationUsers', []))) {
+      if (body.chattype === 'group' && (arg || (simple && simple !== 'status')) && !isAuthorizationUser(actorId, platformSettings('wecom').authorizationUsers)) {
         return this.replyFrame(frame, '仅指定使用者可以更改群聊设置或重置会话，本次操作未生效。');
       }
       if (simple === 'stop') { store.setAutoReply(convId, false); return this.replyFrame(frame, '已关闭本会话自动回复，切换为人工模式。'); }
       if (simple === 'start') {
         store.setAutoReply(convId, true);
-        return this.replyFrame(frame, store.getSetting('autoReply', true) ? '已开启自动回复。' : '本会话已开启，但全局自动回复已关闭，当前仍由人工回复。');
+        return this.replyFrame(frame, platformSettings('wecom').autoReply ? '已开启自动回复。' : '本会话已开启，但全局自动回复已关闭，当前仍由人工回复。');
       }
       if (simple === 'status') return this.cmdStatus(frame, convId);
       if (setting === 'model') return this.cmdModel(frame, convId, arg);
@@ -265,7 +266,7 @@ export const channel = {
     }
 
     if (signal.aborted) return;
-    if (!store.getConversation(convId).autoReply || !store.getSetting('autoReply', true)) {
+    if (!store.getConversation(convId).autoReply || !platformSettings('wecom').autoReply) {
       log('info', `${convId} 自动回复已关闭，等待人工处理`);
       return;
     }
@@ -423,7 +424,7 @@ export const channel = {
       `• 模型：${identity ? identity.name : modelLabelOf(spec, catalog) + (isDshModel(spec) ? '' : '（直连）')}`,
       `• 提示词：${promptName}`,
       `• 权限档位：${permission === 'tools-disabled' ? '权限未能应用，工具已暂停' : permission}`,
-      `• 自动回复：${!store.getSetting('autoReply', true) ? '关闭（全局自动回复已关闭）' : conv.autoReply ? '开启' : '关闭'}`,
+      `• 自动回复：${!platformSettings('wecom').autoReply ? '关闭（全局自动回复已关闭）' : conv.autoReply ? '开启' : '关闭'}`,
       pending.length ? `• 待审批：${pending.length} 项，回复「批准 编号」或「拒绝 编号」` : '',
       ...pending.map(a => `#${approvalCode(a.id)} ${a.toolName}`),
     ].filter(Boolean).join('\n'));
@@ -505,7 +506,7 @@ export const channel = {
 
   async cmdDecide(frame, convId, pending, outcome, { code, invalid } = {}) {
     const actorId = frame.body?.from?.userid || '';
-    if (!isAuthorizationUser(actorId, store.getSetting('authorizationUsers', []))) {
+    if (!isAuthorizationUser(actorId, platformSettings('wecom').authorizationUsers)) {
       await this.replyFrame(frame, '⛔ 仅指定使用者可以执行审批，本次决定未生效。');
       return;
     }
@@ -539,7 +540,7 @@ export const channel = {
 
   async notifyApproval(a, { signal } = {}) {
     const conv = store.getConversation(a.convId);
-    if (!conv?.chatid || !this.client || !conv.autoReply || !store.getSetting('autoReply', true) || signal?.aborted) return;
+    if (!conv?.chatid || !this.client || !conv.autoReply || !platformSettings('wecom').autoReply || signal?.aborted) return;
     const number = approvalCode(a.id);
     const args = a.args ? `\n内容：${String(a.args).slice(0, 300)}` : '';
     const reason = a.reason ? `\n原因：${a.reason}` : '';
