@@ -118,6 +118,9 @@
   .msg .mrole { font-size: 13px; font-weight: 600; margin-bottom: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .msg .sender-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .msg .mrole time { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+  .msg .mav { border: 2px solid var(--pf, transparent); }
+  .pf-chip { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid var(--pf); color: var(--pf); font-weight: 500; white-space: nowrap; }
+
   .msg .mtext { font-size: 15px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; }
   /* 自己的消息：右对齐浅色块 */
   .msg.me { justify-content: flex-end; }
@@ -552,7 +555,7 @@ function renderChat() { renderChatHead(); renderComposer(); updateHistoryButton(
 function renderTimeline({ prepend = false } = {}) {
   const tl = $('#timeline'), inner = $('#tlInner');
   const c = currentConv();
-  if (!c) { inner.innerHTML = uiEmpty('MessagesSquare',S.state.conversations.length ? '尚未选择会话' : '暂无企微会话'); return; }
+  if (!c) { inner.innerHTML = uiEmpty('MessagesSquare',S.state.conversations.length ? '尚未选择会话' : '暂无会话'); return; }
   const seen = new Set();
   const msgs = S.messages.filter((m) => { if (seen.has(m.id)) return false; seen.add(m.id); return true; });
   const approvals = S.convApprovals.filter(a => !historyWindow.hasMore || a.status === 'pending' || a.created >= msgs[0]?.created);
@@ -594,8 +597,13 @@ function renderMsg(m) {
   const conv = currentConv();
   const senderId = m.meta?.senderId || (conv?.type !== 'group' ? conv?.userid || '' : '');
   const member = !mine && !isAI && conv?.type === 'group' && senderId;
-  const roleName = mine ? '' : isAI ? 'Agent' : member ? memberName(senderId) : senderId || (conv?.type === 'group' ? '群成员（未记录 ID）' : conv ? convName(conv) : '对方');
-  const sender = member ? `<button class="sender-name member-open" data-member="${esc(senderId)}" title="${esc(senderId)} · 群成员与记忆">${esc(roleName)}</button>` : `<span class="sender-name">${esc(roleName)}</span>`;
+  const platform = m.meta?.platform || conv?.platform || 'wecom';
+  const humanName = conv?.remark || conv?.name || '';
+  const roleName = mine ? '' : isAI ? 'Agent'
+    : member ? memberName(senderId)
+      : humanName || (conv?.type === 'group' ? (senderId || '群成员（未记录 ID）') : '对方');
+  const sender = member ? `<button class="sender-name member-open" data-member="${esc(senderId)}" title="${esc(senderId)} · 群成员与记忆">${esc(roleName)}</button>` : `<span class="sender-name" title="${esc(senderId || roleName)}">${esc(roleName)}</span>`;
+  const platformChip = mine ? '' : `<span class="pf-chip" style="--pf:${platformColor(platform)}" title="来自 ${esc(platformName(platform))}">${esc(platformName(platform))}</span>`;
   const tools = (m.meta?.tools || []).map((t) => `<span class="tool">${uiIcon('Settings2',13)} ${esc(t.name)}${t.args ? ` <span title="${esc(t.args)}">${esc(String(t.args).slice(0, 60))}</span>` : ''}${t.ok === true ? '<b class="ok">✓</b>' : t.ok === false ? '<b class="bad">✗</b>' : ''}</span>`).join('');
   const status = m.meta?.status ? `<div class="streamstatus"><span class="spinner"></span>${esc(m.meta.status)}</div>` : '';
   const text = m.images?.length && m.content === '[图片]' ? '' : m.content;
@@ -605,14 +613,14 @@ function renderMsg(m) {
   const gallery = urls => urls.length ? `<div class="imgs">${urls.map(u => `<img loading="lazy" src="${esc(mediaURL(u))}" onclick="showImage(this.src)" alt="聊天图片" />`).join('')}</div>` : '';
   const quoteText = quote?.unavailable || quote?.text === '[该消息类型暂不能展示]' ? '企微未提供引用内容' : quote?.text;
   const quoted = quote ? `<blockquote class="msg-quote"><strong>${quote.type === 'voice' ? '引用语音' : '引用消息'}${quote.senderId ? ' · ' + esc(memberName(quote.senderId)) : ''}</strong>${esc(quoteText || (quote.imageCount ? '' : '未收到引用正文'))}${gallery(images.slice(firstQuoted))}</blockquote>` : '';
-  const avatar = mine ? '' : `<div class="mav">${isAI ? 'AI' : esc(initial(roleName))}</div>`;
+  const avatar = mine ? '' : `<div class="mav" style="--pf:${platformColor(platform)}">${isAI ? 'AI' : esc(initial(roleName))}</div>`;
   const errTag = m.status === 'unknown' || m.meta?.deliveryUnknown ? '<span class="tag amber">送达未确认</span>' : m.status === 'error' ? '<span class="tag red">失败</span>' : '';
   const label = internal ? `<span class="internal-label">${uiIcon('Lock',12)}内部问答</span>` : '';
   const fill = internal && isAI && text && m.status === 'ok' ? `<button class="fill-manual" data-fill="${m.id}" title="追加到人工回复草稿">${uiIcon('CopyPlus',14)}填入人工回复</button>` : '';
   const copy = text ? `<button onclick="copyText(this)" data-t="${esc(text)}" title="复制消息" aria-label="复制消息">${uiIcon('Copy',14)}</button>` : '';
   const meta = mine ? `<time>${fmtTime(m.created)}</time>${manual ? '人工 · ' + deliveryStatus(m) : label + errTag}` : '';
   return `<div class="msg ${cls} ${internal ? 'internal' : ''} ${m.status === 'error' ? 'error' : ''}">${avatar}
-    <div class="mbody">${mine ? '' : `<div class="mrole">${sender}<time>${fmtTime(m.created)}</time>${label}${errTag}</div>`}${status}${quoted}${gallery(images.slice(0, firstQuoted))}<div class="mtext">${body}</div>${tools ? `<details class="tool-details"><summary>${(m.meta?.tools || []).length} 项工具调用${(m.meta?.tools || []).some((t) => t.ok === false) ? ' · 有失败' : ''}</summary><div class="tools">${tools}</div></details>` : ''}${copy || meta ? `<div class="mact">${copy}${meta}${fill}</div>` : ''}</div></div>`;
+    <div class="mbody">${mine ? '' : `<div class="mrole">${sender}${platformChip}<time>${fmtTime(m.created)}</time>${label}${errTag}</div>`}${status}${quoted}${gallery(images.slice(0, firstQuoted))}<div class="mtext">${body}</div>${tools ? `<details class="tool-details"><summary>${(m.meta?.tools || []).length} 项工具调用${(m.meta?.tools || []).some((t) => t.ok === false) ? ' · 有失败' : ''}</summary><div class="tools">${tools}</div></details>` : ''}${copy || meta ? `<div class="mact">${copy}${meta}${fill}</div>` : ''}</div></div>`;
 }
 async function copyText(btn) {
   try { await navigator.clipboard.writeText(btn.dataset.t); toast('已复制', 'ok'); }

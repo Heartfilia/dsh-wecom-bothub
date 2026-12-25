@@ -244,7 +244,7 @@ export const channel = {
     let incoming;
     try {
       incoming = store.addMessage({ convId, msgid: body.msgid, role: 'user', content: t || '[图片]', source: 'wecom', images,
-        meta: { senderId: actorId, ...(quote && { quote }), ...((command || decision) && { command: true }) } });
+        meta: { platform: 'wecom', senderId: actorId, ...(quote && { quote }), ...((command || decision) && { command: true }) } });
     } catch (e) {
       store.releaseInbound(body.msgid);
       throw e;
