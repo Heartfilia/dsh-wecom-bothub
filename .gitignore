@@ -1,0 +1,27 @@
+# 依赖
+node_modules/
+
+# 运行时数据：hub.db、.api-token、日志里含聊天记录与企微/模型凭据
+data/
+
+# 可选表情图库（版权不明，不随仓库分发）
+optional/
+
+# 本地配置与密钥
+.env
+.env.*
+*.pem
+*.key
+
+# 日志、进程文件与安装备份
+*.log
+*.pid
+*.bak
+*.tmp
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

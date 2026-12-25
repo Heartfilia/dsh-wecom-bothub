@@ -1,0 +1,214 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { shellNetworkCommand } from './network-permissions.mjs';
+
+/** 统一安全边界：前置工具钩子、审批层和 IM/Web 设置共用。 */
+export const SAFE_PERMISSIONS = ['read-only', 'workspace-write'];
+
+// 用户已明确授权的表情能力：只开放固定工具，不扩展到图库维护或任意文件发送。
+export const OPEN_STICKER_TOOLS = Object.freeze(['send_dafeiyu_sticker', 'send_meme', 'meme_list']);
+export const isOpenStickerTool = (name) => OPEN_STICKER_TOOLS.includes(name);
+
+export function normalizePermission(value, fallback = 'read-only') {
+  const v = String(value || '').trim();
+  if (SAFE_PERMISSIONS.includes(v)) return v;
+  return SAFE_PERMISSIONS.includes(fallback) ? fallback : 'read-only';
+}
+
+export function normalizeAuthorizationUsers(value) {
+  const input = Array.isArray(value) ? value : String(value || '').split(/[\s,，;；]+/);
+  return [...new Set(input.map((id) => String(id || '').trim()).filter((id) => id && id.length <= 128))].slice(0, 100);
+}
+
+export function isAuthorizationUser(userId, users) {
+  const id = String(userId || '').trim();
+  return !!id && normalizeAuthorizationUsers(users).includes(id);
+}
+
+// match 供 SQLite 中的审批规则使用；不要再加 JavaScript 不支持的 (?i) 前缀。
+export const HARD_DENY_RULES = [
+  {
+    id: 'builtin_deny_process_kill', label: '结束进程或软件', decision: 'deny',
+    match: String.raw`\b(?:kill|killall|pkill|taskkill)\b|\bStop-Process\b|\b(?:process\.kill|os\.kill|Process\.Kill|TerminateProcess)\s*\(|\bSIG(?:TERM|KILL)\b`,
+    pattern: /\b(?:kill|killall|pkill|taskkill)\b|\bStop-Process\b|\b(?:process\.kill|os\.kill|Process\.Kill|TerminateProcess)\s*\(|\bSIG(?:TERM|KILL)\b/i,
+  },
+  {
+    id: 'builtin_deny_screenshot', label: '截图或屏幕采集', decision: 'deny',
+    match: String.raw`\b(?:screencapture|screencap|screenshot|gnome-screenshot|spectacle|scrot)\b|screen[-_ ]?capture|ScreenCaptureKit|CGWindowListCreateImage|getDisplayMedia|captureScreenshot|ImageGrab|grabscreen|\bmss\s*\.|\.screenshot\s*\(`,
+    pattern: /\b(?:screencapture|screencap|screenshot|gnome-screenshot|spectacle|scrot)\b|screen[-_ ]?capture|ScreenCaptureKit|CGWindowListCreateImage|getDisplayMedia|captureScreenshot|ImageGrab|grabscreen|\bmss\s*\.|\.screenshot\s*\(/i,
+  },
+  {
+    id: 'builtin_deny_screen_record', label: '录屏或屏幕录制', decision: 'deny',
+    match: String.raw`screen[-_ ]?record|record[-_ ]?screen|\brecordMyDesktop\b|\bAVCaptureScreenInput\b|\bffmpeg\b[^\n]*(?:avfoundation|gdigrab|x11grab)`,
+    pattern: /screen[-_ ]?record|record[-_ ]?screen|\brecordMyDesktop\b|\bAVCaptureScreenInput\b|\bffmpeg\b[^\n]*(?:avfoundation|gdigrab|x11grab)/i,
+  },
+  {
+    id: 'builtin_deny_gui_control', label: 'GUI 自动化或桌面控制', decision: 'deny',
+    match: String.raw`\b(?:osascript|xdotool|pyautogui|pynput|robotjs|AutoHotkey)\b|System Events|AppleScript|CGEventCreate|\bSendInput\b|\bkeybd_event\b|\bmouse_event\b|\badb\s+shell\s+input\b`,
+    pattern: /\b(?:osascript|xdotool|pyautogui|pynput|robotjs|AutoHotkey)\b|System Events|AppleScript|CGEventCreate|\bSendInput\b|\bkeybd_event\b|\bmouse_event\b|\badb\s+shell\s+input\b/i,
+  },
+  {
+    id: 'builtin_deny_power', label: '关机、重启或注销系统', decision: 'deny',
+    match: String.raw`\b(?:shutdown|reboot|halt|poweroff|logoff)\b|\b(?:Restart-Computer|Stop-Computer)\b|\bshutdown\.exe\b`,
+    pattern: /\b(?:shutdown|reboot|halt|poweroff|logoff)\b|\b(?:Restart-Computer|Stop-Computer)\b|\bshutdown\.exe\b/i,
+  },
+];
+
+const TOOL_NAME_DENIALS = [
+  { label: '结束进程或软件', pattern: /(?:^|[_-])(?:kill|terminate)(?:[_-]|$)|(?:^|[_-])(?:process|app)(?:[_-])?(?:kill|terminate)(?:$|[_-])/i },
+  { label: '截图或屏幕采集', pattern: /screenshot|screen[-_ ]?capture|capture[-_ ]?screen|get_current_page_screenshot/i },
+  { label: '录屏或屏幕录制', pattern: /screen[-_ ]?record|record[-_ ]?screen|^start[_-]?(?:computer[_-]?)?recording$/i },
+  { label: 'GUI 自动化或桌面控制', pattern: /^omni_device_use$|computer[-_ ]?use|desktop[-_ ]?control|gui[-_ ]?(?:action|control)|applescript/i },
+];
+
+const SHELL_TOOLS = new Set([
+  'bash', 'shell', 'exec', 'exec_command', 'run', 'run_command', 'terminal', 'local_shell',
+  'powershell', 'pwsh', 'cmd', 'shell_exec', 'run_shell_command',
+]);
+const COMMAND_KEYS = ['command', 'cmd', 'script', 'code', 'input'];
+
+function shellCommand(args) {
+  if (typeof args === 'string') return args;
+  if (!args || typeof args !== 'object') return '';
+  return COMMAND_KEYS.filter((key) => typeof args[key] === 'string').map((key) => args[key]).join('\n');
+}
+
+const FILE_TOOLS = new Set([
+  'read', 'write', 'edit', 'read_image', 'glob', 'grep', 'ls', 'list', 'list_directory',
+  'read_file', 'write_file', 'edit_file', 'create_file', 'delete_file', 'move_file', 'copy_file',
+]);
+const PATH_KEYS = [
+  'file_path', 'filePath', 'path', 'paths', 'root', 'rootPath', 'directory', 'dir',
+  'cwd', 'workdir', 'workingDirectory', 'source', 'destination', 'target', 'output', 'outputPath',
+  'image', 'imagePath', 'oldPath', 'newPath',
+];
+const PARENT_PATH_REFERENCE = /(?:^|[\s"'`=(:,;])\.\.(?=$|[\s\\/)"'`,;])/;
+const HOME_PATH_REFERENCE = /\$(?:HOME|\{HOME\})|~[\\/]|file:\/\/|Path\.home\s*\(|os\.homedir\s*\(|expanduser\s*\(|process\.env\.HOME|os\.environ\[['"]HOME['"]\]/i;
+const WORKSPACE_REASON = '安全策略禁止访问当前工作区之外的文件或目录';
+
+function expandHome(value) {
+  const text = String(value || '').trim();
+  if (text === '~') return os.homedir();
+  return text.startsWith('~/') ? path.join(os.homedir(), text.slice(2)) : text;
+}
+
+function insideRoot(root, target) {
+  return target === root || target.startsWith(root + path.sep);
+}
+
+function nearestRealPath(input) {
+  let current = path.resolve(input);
+  const suffix = [];
+  while (true) {
+    try { return path.join(fs.realpathSync(current), ...suffix); }
+    catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(input);
+      suffix.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function checkWorkspacePath(input, cwd, { urlAllowed = false } = {}) {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  if (raw.includes('\0')) return WORKSPACE_REASON;
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(raw)) return urlAllowed ? '' : WORKSPACE_REASON;
+  const root = path.resolve(expandHome(cwd));
+  if (root === path.parse(root).root) return '安全策略拒绝使用系统根目录作为企微工作区';
+  const target = path.resolve(root, expandHome(raw));
+  if (!insideRoot(root, target)) return WORKSPACE_REASON;
+  const realRoot = nearestRealPath(root);
+  const realTarget = nearestRealPath(target);
+  return insideRoot(realRoot, realTarget) ? '' : WORKSPACE_REASON;
+}
+
+function shellTokens(command) {
+  return (command.match(/"(?:\\.|[^"])*"|'[^']*'|[^\s;|&<>()]+/g) || []).map((token) => {
+    if ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))) return token.slice(1, -1);
+    return token;
+  });
+}
+
+/**
+ * 文件工具与 Shell 的工作区硬边界。返回非空原因时必须在工具 body 前拒绝。
+ * 表情技能不接受路径参数，因此不受内部固定资源路径影响。
+ */
+export function workspaceViolation(toolName, args = {}, cwd) {
+  const name = String(toolName || '').trim().toLowerCase();
+  const isShell = SHELL_TOOLS.has(name);
+  const isFile = FILE_TOOLS.has(name);
+  const objectArgs = args && typeof args === 'object' ? args : {};
+  if (!isShell && !isFile && !('file_path' in objectArgs) && !('filePath' in objectArgs)) return '';
+  if (!cwd) return '安全策略未确定当前工作区，已拒绝文件访问';
+
+  if (isFile || 'file_path' in objectArgs || 'filePath' in objectArgs) {
+    const keys = new Set(['file_path', 'filePath']);
+    if (isFile) for (const key of PATH_KEYS) keys.add(key);
+    for (const key of keys) {
+      const values = Array.isArray(objectArgs[key]) ? objectArgs[key] : [objectArgs[key]];
+      for (const value of values) {
+        if (typeof value !== 'string' || !value.trim()) continue;
+        const reason = checkWorkspacePath(value, cwd);
+        if (reason) return reason;
+      }
+    }
+    if (name === 'glob' && typeof objectArgs.pattern === 'string') {
+      const reason = checkWorkspacePath(objectArgs.pattern, cwd);
+      if (reason) return reason;
+    }
+  }
+  if (!isShell) return '';
+
+  const command = shellCommand(args);
+  let commandCwd = cwd;
+  const explicitCwd = objectArgs.cwd || objectArgs.workdir || objectArgs.workingDirectory;
+  if (explicitCwd) {
+    const reason = checkWorkspacePath(explicitCwd, cwd);
+    if (reason) return reason;
+    commandCwd = path.resolve(path.resolve(expandHome(cwd)), expandHome(explicitCwd));
+  }
+  if (PARENT_PATH_REFERENCE.test(command) || HOME_PATH_REFERENCE.test(command)) return WORKSPACE_REASON;
+  // Download destinations may be attached to options, so token path checks alone are insufficient.
+  for (const output of shellNetworkCommand(name, args)?.paths || []) {
+    const reason = checkWorkspacePath(output, commandCwd);
+    if (reason) return reason;
+  }
+  const absolute = /(?:^|[\s"'`=(,;])(\/[^\s"'`$;|&<>()]+)/g;
+  for (const match of command.matchAll(absolute)) {
+    const reason = checkWorkspacePath(match[1], commandCwd);
+    if (reason) return reason;
+  }
+  // 对已存在的相对文件参数再检查真实路径，拦截工作区内指向外部的符号链接。
+  for (const token of shellTokens(command)) {
+    if (!token || token.startsWith('-') || token.includes('://') || token.includes('=')) continue;
+    if (!/[\w.@/\\~-]/u.test(token)) continue;
+    const candidate = path.resolve(path.resolve(expandHome(commandCwd)), expandHome(token));
+    if (!fs.existsSync(candidate)) continue;
+    const reason = checkWorkspacePath(token, commandCwd, { urlAllowed: true });
+    if (reason) return reason;
+  }
+  return '';
+}
+
+/** 返回非空拒绝原因；调用方必须在任何工具 body 执行前检查。 */
+export function hardDenial(toolName, args = {}) {
+  const name = String(toolName || '').trim();
+  for (const rule of TOOL_NAME_DENIALS) if (rule.pattern.test(name)) return `安全策略禁止${rule.label}：${name}`;
+  if (!SHELL_TOOLS.has(name.toLowerCase())) return '';
+  const command = shellCommand(args);
+  if (!command) return '';
+  for (const rule of HARD_DENY_RULES) if (rule.pattern.test(command)) return `安全策略禁止${rule.label}`;
+  return '';
+}
+
+export function hardDenyStoreRules() {
+  return HARD_DENY_RULES.map(({ id, match, decision }) => ({ id, tool: '*', match, decision }));
+}
+
+export function mergeHardDenyRules(rules = []) {
+  const rest = (Array.isArray(rules) ? rules : []).filter((rule) => !HARD_DENY_RULES.some((deny) => deny.id === rule?.id));
+  return [...hardDenyStoreRules(), ...rest];
+}
