@@ -427,10 +427,16 @@ function renderView() {
 function renderNav() {
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === S.view));
   const w = S.state.wecom, e = S.state.engine;
-  const ok = w.status === 'connected';
-  $('#connDot').className = `conn ${ok ? 'ok' : w.status === 'error' ? 'err' : ''}`;
-  $('#connDot').title = `企微 ${w.text} · ${e.dsh?.available ? (e.dsh.mock ? 'Mock Agent' : 'DSH Agent') : '直连模型'}`;
-  $('#connLabel').textContent = `${w.mock ? '模拟模式' : `企微${ok ? '已连接' : w.text || '未连接'}`}`;
+  const platforms = S.state.platforms || [];
+  const live = platforms.filter((p) => p.status === 'connected' && !p.mock);
+  const failed = platforms.some((p) => p.status === 'error');
+  $('#connDot').className = `conn ${w.mock || live.length ? 'ok' : failed ? 'err' : ''}`;
+  $('#connDot').title = `${platforms.map((p) => `${p.name}：${p.text || p.status}`).join(' · ')} · ${e.dsh?.available ? (e.dsh.mock ? 'Mock Agent' : 'DSH Agent') : '直连模型'}`;
+  // 只有所有平台都没连上时才提示未配置；任一平台在线就显示对应平台
+  $('#connLabel').textContent = w.mock ? '模拟模式'
+    : live.length === 0 ? '机器人未配置'
+      : live.length === 1 ? `${live[0].name}已连接`
+        : `${live.length} 个平台已连接`;
   const pending = S.state.approvals.pending.length;
   $('#apprBadge').textContent = pending ? `${pending} 待处理` : '';
   $('#workspaceNav [data-view="approvals"] .dot').textContent = pending || '';
