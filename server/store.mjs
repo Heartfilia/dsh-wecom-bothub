@@ -42,6 +42,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,              -- single | group
     platform TEXT NOT NULL DEFAULT 'wecom',  -- wecom | feishu | dingtalk | weixin
+    account TEXT NOT NULL DEFAULT '',        -- 企微机器人账号 id（多机器人时区分来源）
     chatid TEXT NOT NULL,
     name TEXT DEFAULT '',
     userid TEXT DEFAULT '',
@@ -146,6 +147,7 @@ for (const [col, ddl] of [
   ['read_through', 'INTEGER NOT NULL DEFAULT 0'],
   ['context_start', 'INTEGER NOT NULL DEFAULT 0'],
   ['platform', "TEXT NOT NULL DEFAULT 'wecom'"],  // 接入平台
+  ['account', "TEXT NOT NULL DEFAULT ''"],         // 企微机器人账号
 ]) if (!cols.has(col)) db.exec(`ALTER TABLE conversations ADD COLUMN ${col} ${ddl}`);
 const mcols = new Set(db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name));
 if (!mcols.has('meta')) db.exec("ALTER TABLE messages ADD COLUMN meta TEXT DEFAULT '{}'");
@@ -203,7 +205,7 @@ export function webMessage(msg) {
   return msg?.images?.length ? { ...msg, images: imageLinks(msg.id, msg.images.length) } : msg;
 }
 const rowToConv = (r) => r && ({
-  id: r.id, type: r.type, platform: r.platform || 'wecom', chatid: r.chatid, name: r.name, userid: r.userid,
+  id: r.id, type: r.type, platform: r.platform || 'wecom', account: r.account || '', chatid: r.chatid, name: r.name, userid: r.userid,
   mock: isMockConversation(r.id),
   unread: r.unread, autoReply: !!r.auto_reply, lastText: r.last_text, lastTime: r.last_time, created: r.created,
   model: r.model || '', promptId: r.prompt_id || '', permission: r.permission || '', remark: r.remark || '',
@@ -237,12 +239,12 @@ export const DEFAULT_RULES = {
 
 export const store = {
   // ---------- 会话 ----------
-  upsertConversation({ id, type, chatid, userid = '', name = '', platform = 'wecom' }) {
+  upsertConversation({ id, type, chatid, userid = '', name = '', platform = 'wecom', account = '' }) {
     const t = now();
-    db.prepare(`INSERT INTO conversations (id,type,platform,chatid,userid,name,created) VALUES (?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET chatid=excluded.chatid, platform=excluded.platform,
+    db.prepare(`INSERT INTO conversations (id,type,platform,account,chatid,userid,name,created) VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET chatid=excluded.chatid, platform=excluded.platform, account=excluded.account,
                   name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE conversations.name END`)
-      .run(id, type, platform, chatid, userid, name, t);
+      .run(id, type, platform, account, chatid, userid, name, t);
     return this.getConversation(id);
   },
   getConversation(id) { return rowToConv(db.prepare('SELECT * FROM conversations WHERE id=?').get(id)); },
@@ -251,6 +253,11 @@ export const store = {
   },
   touchConversation(id, lastText) {
     db.prepare('UPDATE conversations SET last_text=?, last_time=? WHERE id=?').run(lastText.slice(0, 80), now(), id);
+  },
+  /** 旧库里的企微会话没有 account，启动时归到首个机器人。 */
+  assignLegacyAccount(accountId) {
+    if (!accountId) return 0;
+    return db.prepare("UPDATE conversations SET account=? WHERE platform='wecom' AND (account IS NULL OR account='')").run(accountId).changes;
   },
   setAutoReply(id, on) {
     db.prepare('UPDATE conversations SET auto_reply=? WHERE id=?').run(on ? 1 : 0, id);

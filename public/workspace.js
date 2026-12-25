@@ -179,6 +179,35 @@ function renderSettings() {
   page.querySelectorAll('[data-scan]').forEach((btn) => {
     btn.onclick = () => btn.dataset.scan === 'wecom' ? openWecomScan() : openPlatformScan(btn.dataset.scan);
   });
+  const addForm = page.querySelector('form[data-wecom-add]');
+  if (addForm) addForm.onsubmit = (e) => {
+    e.preventDefault();
+    const body = {};
+    addForm.querySelectorAll('input[data-key]').forEach((input) => { if (input.value.trim()) body[input.dataset.key] = input.value.trim(); });
+    if (!body.botId || !body.secret) return toast('需要 Bot ID 与 Secret', 'err');
+    runUI(async () => {
+      await api('POST', '/api/wecom/accounts', body);
+      toast('机器人已保存并连接', 'ok');
+      await loadState();
+    }, addForm.querySelector('button[type=submit]'));
+  };
+  page.querySelectorAll('[data-account-reconnect]').forEach((btn) => {
+    btn.onclick = () => runUI(async () => {
+      await api('POST', `/api/wecom/accounts/${btn.dataset.accountReconnect}/reconnect`);
+      toast('正在重连', 'ok');
+      await loadState();
+    }, btn);
+  });
+  page.querySelectorAll('[data-account-remove]').forEach((btn) => {
+    btn.onclick = () => {
+      if (!confirm('删除这个机器人？历史会话会保留，但不再收发消息。')) return;
+      runUI(async () => {
+        await api('DELETE', `/api/wecom/accounts/${btn.dataset.accountRemove}`);
+        toast('已删除', 'ok');
+        await loadState();
+      }, btn);
+    };
+  });
   page.querySelectorAll('form[data-pf-settings]').forEach((form) => {
     const toggle = form.querySelector('[role="switch"]');
     if (toggle) toggle.onclick = () => {
@@ -254,6 +283,7 @@ function renderSettings() {
 
 // ---------- 每个平台一块：授权 + 行为设置 ----------
 function platformPane(p) {
+  if (p.id === 'wecom') return wecomPane(p);
   const s = p.settings || {};
   const connected = p.status === 'connected';
   const tag = `<span class="tag ${connected ? 'green' : p.status === 'error' ? 'red' : ''}">${esc(p.text || p.status)}</span>`;
@@ -276,6 +306,36 @@ function platformPane(p) {
         <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Save')}保存平台设置</button></div>
       </form>
       ${p.id === 'wecom' ? `<div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>` : ''}
+    </section>`;
+}
+
+
+function wecomPane(p) {
+  const s = p.settings || {};
+  const accounts = p.accounts || [];
+  const rows = accounts.map((a) => `<div class="account-row" data-account="${esc(a.id)}">
+      <span class="pf" style="--pf:${p.color}"></span>
+      <div class="account-main"><strong>${esc(a.name)}</strong><span class="hint">${esc(String(a.botId).length <= 14 ? a.botId : `${String(a.botId).slice(0, 6)}…${String(a.botId).slice(-4)}`)}</span></div>
+      <span class="tag ${a.status === 'connected' ? 'green' : a.status === 'error' ? 'red' : ''}">${esc(a.statusText || a.status)}</span>
+      <button class="btn sm" type="button" data-account-reconnect="${esc(a.id)}">重连</button>
+      <button class="btn sm" type="button" data-account-remove="${esc(a.id)}">删除</button>
+    </div>`).join('') || '<p class="hint">还没有接入机器人，用下面的表单或扫码添加。</p>';
+  return `<section class="settings-pane" data-panel="p:wecom">
+      <div class="connection-summary"><span class="model-symbol"><span class="pf" style="--pf:${p.color}"></span></span><div class="entry-main"><h3>企业微信机器人</h3><div class="hint">${esc(p.text || '')}</div></div><span class="tag">${accounts.length} 个</span></div>
+      <div class="account-list">${rows}</div>
+      <form class="settings-block" data-wecom-add autocomplete="off">
+        <div class="field"><label for="wcName">机器人名称（可选）</label><input class="input" id="wcName" data-key="name" maxlength="64" placeholder="例如 客服号 / 通知号"></div>
+        <div class="field"><label for="wcBot">Bot ID</label><input class="input" id="wcBot" data-key="botId" spellcheck="false"></div>
+        <div class="field"><label for="wcSecret">Secret</label><input class="input" id="wcSecret" data-key="secret" type="password" autocomplete="new-password"></div>
+        <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Plug')}保存并连接</button><button class="btn" type="button" data-scan="wecom">扫码添加</button></div>
+      </form>
+      <form class="settings-block" data-pf-settings="wecom">
+        <div class="field"><label for="pf-wecom-name">机器人名称（群内 @ 用）</label><input class="input" id="pf-wecom-name" data-set="botName" maxlength="64" value="${esc(s.botName || '')}"></div>
+        <div class="section-line settings-footer"><div><h3>自动回复</h3><p class="hint">关闭后该平台只记录消息，不自动回复。</p></div>${uiSwitch('pfAuto-wecom', '自动回复', s.autoReply)}</div>
+        <div class="field"><label for="pf-wecom-auth">审批授权使用者</label><input class="input" id="pf-wecom-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"></div>
+        <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Save')}保存平台设置</button></div>
+      </form>
+      <div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>
     </section>`;
 }
 

@@ -10,6 +10,8 @@ import { channel } from './channel.mjs';
 import { setDshEngine, getDshEngine } from './engine.mjs';
 import { createRouter, readBody } from './routes.mjs';
 import { bootPlatforms } from './platforms/index.mjs';
+import { listAccounts } from './wecom-accounts.mjs';
+import { connectAccounts } from './channel.mjs';
 
 process.env.WECOM_HUB_STANDALONE = '1';
 const PORT = Number(process.env.PORT || 3210);
@@ -41,9 +43,11 @@ export async function main() {
   server.listen(PORT, process.env.WECOM_HUB_HOST || '127.0.0.1', () => {
     if (process.argv.includes('--mock')) channel.connectMock();
     else {
-      const c = store.getSetting('wecom', null);
-      if (c?.botId && c?.secret) channel.connect(c);
-      else log('info', '未配置企业微信，可在 Web 工作台「设置」中填写 Bot ID / Secret，或用 --mock 体验');
+      const accounts = listAccounts();
+      if (accounts.length) {
+        store.assignLegacyAccount(accounts.find((a) => a.legacy)?.id || accounts[0].id);
+        connectAccounts(accounts);
+      } else log('info', '未配置企业微信，可在 Web 工作台「设置」中填写 Bot ID / Secret，或用 --mock 体验');
       bootPlatforms().catch((e) => log('error', '平台自动连接失败:', e.message));
     }
     log('info', `工作台已启动 http://127.0.0.1:${PORT}`);

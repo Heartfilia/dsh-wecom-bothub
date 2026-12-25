@@ -15,6 +15,8 @@ import { fetchClipboardGif } from './clipboard-gif.mjs';
 import { createWecomQr } from './wecom-qr.mjs';
 import { platformStatus, configurePlatform, disconnectPlatform, savePlatformSettings } from './platforms/index.mjs';
 import { createPlatformQr } from './platforms/qr.mjs';
+import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
+import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
 
 const json = (res, code, data) => {
@@ -140,9 +142,9 @@ export function createRouter({ publicDir }) {
   }
 
   function statusPayload() {
-    const wecom = store.getSetting('wecom', null);
+    const accounts = listAccounts();
     return {
-      wecom: { status: channel.status, text: channel.statusText, configured: !!wecom?.botId, mock: channel.mock },
+      wecom: { status: channel.status, text: channel.statusText, configured: accounts.length > 0, accounts: accounts.length, mock: channel.mock },
       platforms: platformStatus(),
       autoReply: store.getSetting('autoReply', true),
       botName: store.getSetting('botName', '企微助手'),
@@ -496,15 +498,53 @@ export function createRouter({ publicDir }) {
       return true;
     }
 
-    // ---- 企微配置 / Mock ----
-    if (p === '/api/wecom' && method === 'POST') {
-      const cur = store.getSetting('wecom', {}) || {};
-      const next = { ...cur, ...body };
-      store.setSetting('wecom', next);
-      bus.emit('status');
-      if (next.botId && next.secret) channel.connect(next);
-      log('info', '企业微信配置已保存');
+    // ---- 企业微信机器人账号（支持多个） ----
+    if (p === '/api/wecom/accounts' && method === 'GET') {
+      json(res, 200, { accounts: publicAccounts(), states: listChannelStates() }); return true;
+    }
+    if (p === '/api/wecom/accounts' && method === 'POST') {
+      const botId = String(body.botId || '').trim();
+      const secret = String(body.secret || '').trim();
+      if (!botId || !secret) { json(res, 400, { error: '需要 Bot ID 与 Secret' }); return true; }
+      try {
+        const account = upsertByBotId({ botId, secret, name: body.name });
+        connectAccount(account);
+        bus.emit('status');
+        log('info', `企业微信机器人已保存：${account.name}`);
+        json(res, 200, { ok: true, accounts: publicAccounts() });
+      } catch (e) { json(res, 400, { error: e.message }); }
+      return true;
+    }
+    if ((m = p.match(/^\/api\/wecom\/accounts\/([A-Za-z0-9_-]+)$/))) {
+      if (method === 'DELETE') {
+        disconnectAccount(m[1]);
+        const removed = removeAccount(m[1]);
+        bus.emit('status');
+        json(res, removed ? 200 : 404, removed ? { ok: true, accounts: publicAccounts() } : { error: '机器人不存在' });
+        return true;
+      }
+      if (method === 'PATCH') {
+        const account = renameAccount(m[1], body.name);
+        if (!account) { json(res, 404, { error: '机器人不存在' }); return true; }
+        json(res, 200, { ok: true, accounts: publicAccounts() });
+        return true;
+      }
+    }
+    if ((m = p.match(/^\/api\/wecom\/accounts\/([A-Za-z0-9_-]+)\/reconnect$/)) && method === 'POST') {
+      const account = listAccounts().find((a) => a.id === m[1]);
+      if (!account) { json(res, 404, { error: '机器人不存在' }); return true; }
+      connectAccount(account);
       json(res, 200, { ok: true }); return true;
+    }
+    if (p === '/api/wecom' && method === 'POST') {
+      // 兼容旧接口：等同「保存/更新一个机器人」
+      const botId = String(body.botId || '').trim();
+      const secret = String(body.secret || '').trim();
+      if (!botId || !secret) { json(res, 400, { error: '需要 Bot ID 与 Secret' }); return true; }
+      const account = upsertByBotId({ botId, secret, name: body.name });
+      connectAccount(account);
+      bus.emit('status');
+      json(res, 200, { ok: true, accounts: publicAccounts() }); return true;
     }
     // ---- 扫码接入：取一次性二维码 ----
     if (p === '/api/wecom/qr' && method === 'POST') {
@@ -522,22 +562,20 @@ export function createRouter({ publicDir }) {
         return true;
       }
       if (result.status === 'success') {
-        const cur = store.getSetting('wecom', {}) || {};
-        store.setSetting('wecom', { ...cur, botId: result.botId, secret: result.secret });
+        const account = upsertByBotId({ botId: result.botId, secret: result.secret, name: body.name });
+        connectAccount(account);
         bus.emit('status');
-        channel.connect({ botId: result.botId, secret: result.secret })
-          .catch((e) => log('error', '扫码接入后连接失败:', e.message));
-        log('info', '企业微信机器人已通过扫码接入');
-        json(res, 200, { status: 'success', botId: result.botId });
+        log('info', `企业微信机器人已通过扫码接入：${account.name}`);
+        json(res, 200, { status: 'success', botId: result.botId, accounts: publicAccounts() });
         return true;
       }
       json(res, 200, { status: result.status, message: result.message });
       return true;
     }
     if (p === '/api/wecom/reconnect' && method === 'POST') {
-      const c = store.getSetting('wecom', null);
-      if (!c?.botId) { json(res, 400, { error: '未配置 Bot ID' }); return true; }
-      channel.connect(c); json(res, 200, { ok: true }); return true;
+      const accounts = listAccounts();
+      if (!accounts.length) { json(res, 400, { error: '尚未配置机器人' }); return true; }
+      connectAccounts(accounts); json(res, 200, { ok: true }); return true;
     }
     if (p === '/api/wecom/mock' && method === 'POST') { const conversation = await channel.connectMock(); json(res, 200, { ok: true, conversation }); return true; }
 
@@ -607,7 +645,7 @@ export function createRouter({ publicDir }) {
     if (p === '/api/mock/inject' && method === 'POST') {
       if (!channel.mock) { json(res, 409, { error: '仅模拟模式允许注入测试消息' }); return true; }
       const frame = { body: { msgid: body.msgid || `mock_${Date.now()}`, chattype: body.chattype || 'single', chatid: body.chatid, from: { userid: body.userid || 'mock_user' }, msgtype: 'text', text: { content: body.text || '' } }, headers: { req_id: 'mock' } };
-      channel.handle(frame).catch((e) => log('error', 'mock 消息处理失败:', e.message));
+      channel.mockChannel?.handle(frame).catch((e) => log('error', 'mock 消息处理失败:', e.message));
       json(res, 202, { ok: true }); return true;
     }
 

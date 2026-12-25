@@ -13,7 +13,11 @@ async function adapterFor(platform) {
 export async function sendText(conv, text) {
   if (!text) return true;
   const platform = conv?.platform || 'wecom';
-  if (platform === 'wecom') return channel.sendText(conv.chatid, text);
+  if (platform === 'wecom') {
+    const target = conv?.id?.startsWith('mock_') ? channel.mockChannel : channel.channelFor(conv?.account);
+    if (!target) throw new Error('企业微信未连接');
+    return target.sendText(conv.chatid, text);
+  }
   const adapter = await adapterFor(platform);
   if (!adapter) throw new Error(`暂不支持向 ${platform} 发送消息`);
   return adapter.sendText(conv, text);
@@ -21,7 +25,11 @@ export async function sendText(conv, text) {
 
 export async function sendImage(conv, dataUrl, options = {}) {
   const platform = conv?.platform || 'wecom';
-  if (platform === 'wecom') return channel.sendImage(conv.chatid, dataUrl, options);
+  if (platform === 'wecom') {
+    const target = conv?.id?.startsWith('mock_') ? channel.mockChannel : channel.channelFor(conv?.account);
+    if (!target) throw new Error('企业微信未连接');
+    return target.sendImage(conv.chatid, dataUrl, options);
+  }
   const adapter = await adapterFor(platform);
   if (!adapter?.sendImage) throw new Error(`${platform} 暂不支持发送图片`);
   return adapter.sendImage(conv, dataUrl, options);

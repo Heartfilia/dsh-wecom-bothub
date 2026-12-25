@@ -109,16 +109,28 @@ async function deliverMeme(convId, result, signal, turn) {
   }
 }
 
-export const channel = {
-  client: null,
-  status: 'disconnected',   // disconnected | connecting | connected | error
-  mock: false,
-  statusText: '未配置',
-  recoveryTimer: null,
+/** 一个机器人账号一个实例；连接、状态、重连计时器都是实例私有的。 */
+export function createWecomChannel(account = {}) {
+  return {
+    account: {
+      id: String(account.id || 'default'),
+      name: String(account.name || '企业微信机器人'),
+      botId: String(account.botId || ''),
+      secret: String(account.secret || ''),
+      legacy: account.legacy === true,
+    },
+    client: null,
+    status: 'disconnected',   // disconnected | connecting | connected | error
+    mock: false,
+    statusText: account.botId ? '未连接' : '未配置',
+    recoveryTimer: null,
 
   convId(body) {
-    const id = body.chattype === 'group' ? `g_${body.chatid}` : `s_${body.from?.userid}`;
-    return this.mock ? `mock_${id}` : id;
+    const base = body.chattype === 'group' ? `g_${body.chatid}` : `s_${body.from?.userid}`;
+    if (this.mock) return `mock_${base}`;
+    // 首个（旧版迁移下来的）机器人沿用 s_/g_ 前缀，历史会话不断档；
+    // 后加的机器人加账号前缀，避免同一个联系人被两个机器人串到同一个会话。
+    return this.account.legacy ? base : `${this.account.id}_${base}`;
   },
 
   async connect({ botId, secret }) {
@@ -145,7 +157,7 @@ export const channel = {
     for (const ev of ['message.text', 'message.voice', 'message.image', 'message.mixed', 'message.file', 'message.video']) on(ev, onMessage);
     client.connect();
     log('info', '正在连接企业微信…');
-    if (getDshEngine()) getDshEngine().onApprovalAsked = (a, options) => this.notifyApproval(a, options);
+    installApprovalBridge();
   },
 
   cancelRecovery() {
@@ -181,13 +193,17 @@ export const channel = {
     };
     this.status = 'connected'; this.statusText = '模拟模式（未连接企微）'; bus.emit('status');
     log('info', 'MOCK 通道已就绪，可用 POST /api/mock/inject 模拟用户消息');
-    if (getDshEngine()) getDshEngine().onApprovalAsked = (a, options) => this.notifyApproval(a, options);
+    installApprovalBridge();
     return demo;
   },
 
   disconnect() {
     this.cancelRecovery();
-    if (this === channel) for (const id of activeTurns.keys()) cancelTurns(id, '企微连接已切换');
+    const accountId = this.account.id;
+    for (const id of activeTurns.keys()) {
+      if (this.mock || id.startsWith('mock_')) continue;
+      if (store.getConversation(id)?.account === accountId) cancelTurns(id, '企微连接已切换');
+    }
     const client = this.client;
     this.client = null;
     if (client && !this.mock) { try { client.disconnect(); } catch { /* ignore */ } }
@@ -221,7 +237,7 @@ export const channel = {
     const actorId = body.from?.userid || '';
     let extracted;
     try {
-      store.upsertConversation({ id: convId, type: body.chattype || 'single', chatid: body.chattype === 'group' ? body.chatid : actorId, userid: actorId });
+      store.upsertConversation({ id: convId, type: body.chattype || 'single', chatid: body.chattype === 'group' ? body.chatid : actorId, userid: actorId, platform: 'wecom', account: this.account.id });
       extracted = await this.extract(body);
     } catch (e) {
       // 仅在尚未入库或产生外部副作用时允许企微重投。
@@ -643,5 +659,125 @@ export const channel = {
       log('error', '图片发送失败:', e.message);
       throw e;
     }
+  },
+};
+}
+
+// ---------- 多机器人账号管理 ----------
+/** accountId → WecomChannel 实例 */
+const channels = new Map();
+let mockChannel = null;
+
+export function channelFor(accountId) {
+  if (accountId && channels.has(accountId)) return channels.get(accountId);
+  return [...channels.values()].find((c) => c.status === 'connected') || channels.values().next().value || null;
+}
+
+/** 审批请求按会话所属机器人投递；只注册一次，避免多账号互相覆盖。 */
+function installApprovalBridge() {
+  const engine = getDshEngine();
+  if (!engine) return;
+  engine.onApprovalAsked = (approval, options) => {
+    const conv = store.getConversation(approval.convId);
+    const target = (conv?.account && channels.get(conv.account)) || channelFor(conv?.account) || mockChannel;
+    return target?.notifyApproval(approval, options);
+  };
+}
+
+export function listChannelStates() {
+  return [...channels.values()].map((c) => ({
+    id: c.account.id, name: c.account.name, status: c.status, text: c.statusText,
+  }));
+}
+
+export function connectAccount(account) {
+  if (!account?.id) throw new Error('缺少机器人账号 id');
+  if (!account.botId || !account.secret) throw new Error('机器人缺少 Bot ID / Secret');
+  const existing = channels.get(account.id);
+  if (existing) {
+    existing.account = { ...existing.account, ...account };
+    existing.connect(account).catch((e) => log('error', `机器人「${account.name}」重连失败:`, e.message));
+    return existing;
+  }
+  const instance = createWecomChannel(account);
+  channels.set(account.id, instance);
+  log('info', `接入企业微信机器人「${account.name}」`);
+  instance.connect(account).catch((e) => log('error', `机器人「${account.name}」连接失败:`, e.message));
+  return instance;
+}
+
+export function connectAccounts(accounts = []) {
+  for (const account of accounts) {
+    try { connectAccount(account); }
+    catch (e) { log('error', `机器人「${account.name}」未接入:`, e.message); }
+  }
+}
+
+export function disconnectAccount(id) {
+  const instance = channels.get(id);
+  if (!instance) return false;
+  instance.disconnect();
+  channels.delete(id);
+  return true;
+}
+
+export function stopAllChannels() {
+  for (const instance of channels.values()) instance.disconnect();
+  channels.clear();
+  if (mockChannel) { mockChannel.disconnect(); mockChannel = null; }
+}
+
+/**
+ * 兼容旧调用：单账号时代用的 channel.xxx。
+ * 新代码请用 channelFor(accountId) / connectAccount / stopAllChannels。
+ */
+export const channel = {
+  get accounts() { return channels; },
+  get mockChannel() { return mockChannel; },
+  get mock() { return !!mockChannel; },
+  channelFor,
+  get client() { return channelFor()?.client || null; },
+  get status() {
+    if (mockChannel) return 'connected';
+    const list = [...channels.values()];
+    if (!list.length) return 'disconnected';
+    if (list.some((c) => c.status === 'connected')) return 'connected';
+    if (list.some((c) => c.status === 'connecting')) return 'connecting';
+    if (list.some((c) => c.status === 'error')) return 'error';
+    return 'disconnected';
+  },
+  get statusText() {
+    if (mockChannel) return '模拟模式（未连接企微）';
+    const list = [...channels.values()];
+    if (!list.length) return '未配置';
+    const online = list.filter((c) => c.status === 'connected').length;
+    if (online && list.length === 1) return '已连接 · 等待消息';
+    if (online) return `${online}/${list.length} 个机器人在线`;
+    return list.map((c) => `${c.account.name}：${c.statusText}`).join('；');
+  },
+  connect(config = {}) {
+    const existing = [...channels.values()][0];
+    return connectAccount({
+      id: existing?.account.id || 'default',
+      name: existing?.account.name || '企业微信机器人',
+      legacy: existing?.account.legacy ?? true,
+      ...config,
+    });
+  },
+  async connectMock() {
+    if (mockChannel) { mockChannel.disconnect(); mockChannel = null; }
+    mockChannel = createWecomChannel({ id: 'mock', name: '模拟会话', legacy: true });
+    return mockChannel.connectMock();
+  },
+  disconnect() { stopAllChannels(); },
+  async sendText(chatid, text, options) {
+    const target = channelFor();
+    if (!target) throw new Error('企业微信未连接');
+    return target.sendText(chatid, text, options);
+  },
+  async sendImage(chatid, dataUrl, options) {
+    const target = channelFor();
+    if (!target) throw new Error('企业微信未连接');
+    return target.sendImage(chatid, dataUrl, options);
   },
 };

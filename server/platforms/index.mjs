@@ -3,7 +3,8 @@
  * 企业微信沿用原有 channel；飞书/钉钉走各自适配器。
  */
 import { store, bus, log } from '../store.mjs';
-import { channel } from '../channel.mjs';
+import { channel, listChannelStates, connectAccount, stopAllChannels } from '../channel.mjs';
+import { listAccounts, upsertByBotId } from '../wecom-accounts.mjs';
 import { feishu } from './feishu.mjs';
 import { dingtalk } from './dingtalk.mjs';
 import { platformSettings, savePlatformSettings } from '../platform-settings.mjs';
@@ -46,10 +47,24 @@ function saveConfig(id, patch) {
 
 export function platformStatus() {
   const configs = platformConfigs();
-  const wecom = store.getSetting('wecom', null);
   return PLATFORMS.map((meta) => {
     if (meta.id === 'wecom') {
-      return { ...meta, status: channel.status, text: channel.statusText, configured: !!wecom?.botId, mock: channel.mock, settings: platformSettings('wecom') };
+      const accounts = listAccounts();
+      const states = new Map(listChannelStates().map((c) => [c.id, c]));
+      return {
+        ...meta,
+        status: channel.status,
+        text: channel.statusText,
+        configured: accounts.length > 0,
+        mock: channel.mock,
+        accounts: accounts.map(({ secret, ...rest }) => ({
+          ...rest,
+          configured: !!secret,
+          status: states.get(rest.id)?.status || 'disconnected',
+          statusText: states.get(rest.id)?.text || (secret ? '未连接' : '未配置'),
+        })),
+        settings: platformSettings('wecom'),
+      };
     }
     if (!meta.available) {
       return { ...meta, status: 'unavailable', text: meta.note || '暂未支持', configured: false, settings: platformSettings(meta.id) };
@@ -68,14 +83,11 @@ export async function configurePlatform(id, input = {}) {
   if (!meta.available) throw new Error(meta.note || '该平台暂未支持');
 
   if (id === 'wecom') {
-    const cur = store.getSetting('wecom', {}) || {};
-    const next = {
-      ...cur,
-      ...(input.botId ? { botId: String(input.botId).trim() } : {}),
-      ...(input.secret ? { secret: String(input.secret).trim() } : {}),
-    };
-    store.setSetting('wecom', next);
-    if (next.botId && next.secret) await channel.connect(next);
+    const botId = String(input.botId || '').trim();
+    const secret = String(input.secret || '').trim();
+    if (!botId || !secret) throw new Error('添加机器人需要 Bot ID 与 Secret');
+    const account = upsertByBotId({ botId, secret, name: input.name });
+    connectAccount(account);
     bus.emit('status');
     return platformStatus().find((p) => p.id === id);
   }
@@ -100,7 +112,7 @@ export async function configurePlatform(id, input = {}) {
 export async function disconnectPlatform(id) {
   const meta = platformMeta(id);
   if (!meta?.available) throw new Error('该平台暂未支持');
-  if (id === 'wecom') channel.disconnect();
+  if (id === 'wecom') stopAllChannels();
   else if (id === 'feishu') await feishu.disconnect();
   else if (id === 'dingtalk') await dingtalk.disconnect();
   bus.emit('status');
