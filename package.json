@@ -1,6 +1,6 @@
 {
   "name": "dsh-wecom-bothub",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "private": true,
   "description": "企业微信智能机器人工作台：企微长连接收发、DSH Agent 自动回复（工具调用 / 流式 / 远程审批 / 权限档位 / 每会话多模型）、提示词库、命令规则、Web 人工回复。可作为 DSH 插件运行，也可独立运行（直连 OpenAI / Anthropic 兼容模型）。",
   "license": "MIT",
