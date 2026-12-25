@@ -593,7 +593,7 @@ export class DshEngine {
         chat.agent.followup(this.createUserMessage({
           content: this.userContent(conv, chat, text || (imageBlocks.length ? '请描述这张图片。' : ''), imageBlocks, quote),
           // DSH v4 会话格式：source.kind 必须是生产者自有标识（不能再用已废弃的 plugin 包装）
-          source: { kind: 'wecom-bot-hub', channel: 'wecom', form: 'relay' },
+          source: { kind: 'dsh-wecom-bothub', channel: 'wecom', form: 'relay' },
         }));
         // 超时兜底：模型侧卡死时标记失败，而不是永远等待
         await withTimeout(chat.agent.whenIdle(), REPLY_TIMEOUT_MS, '等待模型回复超时（480 秒），请重试或用 /reset 开启新会话', turnSignal);

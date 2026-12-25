@@ -33,7 +33,7 @@ test('取码：返回一次性 id、二维码图片和过期时间', async (t) =
   assert.match(started.qr, /^data:image\/svg\+xml;base64,/);
   assert.ok(started.expiresAt > Date.now());
   assert.match(calls[0], /\/ai\/qc\/generate\?/);
-  assert.match(calls[0], /source=wecom-bot-hub/);
+  assert.match(calls[0], /source=dsh-wecom-bothub/);
   assert.match(calls[0], /plat=[123]/);
 });
 

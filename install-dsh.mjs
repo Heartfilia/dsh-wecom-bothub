@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const plugin = 'wecom-bot-hub';
+const plugin = 'dsh-wecom-bothub';
 const root = fs.realpathSync(import.meta.dirname);
 
 function install() {

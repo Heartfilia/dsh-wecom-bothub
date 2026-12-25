@@ -39,8 +39,8 @@
 2. 取得代码并安装依赖：
 
    ```bash
-   git clone https://github.com/Heartfilia/dsh-wecom-bothub.git wecom-bot-hub
-   cd wecom-bot-hub
+   git clone https://github.com/Heartfilia/dsh-wecom-bothub.git dsh-wecom-bothub
+   cd dsh-wecom-bothub
    npm ci
    ```
 
@@ -112,12 +112,12 @@ npm test         # node:test 单元测试（DATA_DIR 指向临时目录）
 npm run mock     # 起一个可点的本地实例
 ```
 
-没有构建步骤：`public/` 直接由服务端托管，`lib/` 是 DSH 插件入口。调试插件时改完文件，在插件管理器里对 `wecom-bot-hub` 重新启用一次即可触发重载。
+没有构建步骤：`public/` 直接由服务端托管，`lib/` 是 DSH 插件入口。调试插件时改完文件，在插件管理器里对 `dsh-wecom-bothub` 重新启用一次即可触发重载。
 
 ### 目录结构
 
 ```
-wecom-bot-hub/
+dsh-wecom-bothub/
 ├─ lib/
 │  ├─ index.js          DSH Host 入口：注册 /wecom 路由、启动引擎与企微通道
 │  └─ client.js         DSH Client 入口：左侧导航 + 内嵌工作台
@@ -142,10 +142,13 @@ wecom-bot-hub/
 ## 常见问题
 
 **左侧没有「企微聊天」**
-先确认 DSH 完全退出后重新打开；再检查目标 profile 的 `package.json` 里 `dsh.profile.bundles` 与 `dependencies` 是否都有 `wecom-bot-hub`，以及 `node_modules/wecom-bot-hub` 链接是否还在（移动过目录就会断）。
+先确认 DSH 完全退出后重新打开；再检查目标 profile 的 `package.json` 里 `dsh.profile.bundles` 与 `dependencies` 是否都有 `dsh-wecom-bothub`，以及 `node_modules/dsh-wecom-bothub` 链接是否还在（移动过目录就会断）。
 
 **连接失败 / 认证失败**
 核对 Bot ID 与 Secret，确认企微后台已为机器人开启长连接模式。网络中断重连耗尽后，插件会等待 1 小时再试，也可以手动点「重连」。
+
+**从 1.4.x 升级后插件不见了**
+1.5.0 起包名与 bundle 名改为 `dsh-wecom-bothub`。旧 profile 里 `wecom-bot-hub` 的依赖和 bundle 条目需要删掉，再按新名字安装一遍；`data/` 是运行数据，迁移时保留。
 
 **端口 3210 被占用**
 `PORT=3211 npm start`；`start.sh` 会先检测端口并给出提示。

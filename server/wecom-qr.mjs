@@ -72,7 +72,7 @@ async function requestJson(fetchImpl, url, signal) {
  */
 export function createWecomQr({
   fetch: fetchImpl = globalThis.fetch,
-  source = process.env.WECOM_QR_SOURCE || 'wecom-bot-hub',
+  source = process.env.WECOM_QR_SOURCE || 'dsh-wecom-bothub',
   platform = platformCode(),
   ttlMs = QR_TTL_MS,
 } = {}) {

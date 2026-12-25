@@ -1,5 +1,5 @@
-# wecom-bot-hub bundle patch
+# dsh-wecom-bothub bundle patch
 # 通过 bundle 通道把本插件插入 DSH profile 的 layer stack。
 - insert:
-    - id: wecom-bot-hub
-      name: 'wecom-bot-hub'
+    - id: dsh-wecom-bothub
+      name: 'dsh-wecom-bothub'
