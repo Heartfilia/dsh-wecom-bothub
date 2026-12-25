@@ -5,6 +5,7 @@
 import { store, log, bus } from './store.mjs';
 import { dispatchAutoReply } from './engine.mjs';
 import { sendText } from './outbound.mjs';
+import { createTextThrottle } from './stream-throttle.mjs';
 import { platformSettings } from './platform-settings.mjs';
 
 /**
@@ -43,12 +44,13 @@ export async function ingestIncoming({ platform, convId, type = 'single', chatid
     status: 'streaming', meta: { platform, streaming: true },
   });
   try {
+    const throttle = createTextThrottle((content) => store.updateMessage(draft.id, { content }), { intervalMs: 120 });
     const result = await dispatchAutoReply(conv, text || '请描述这张图片', images, {
       messageId: message.id,
       actorId: userId,
       internal: false,
-      onDelta: (content) => store.updateMessage(draft.id, { content }),
-    });
+      onDelta: (content) => throttle.push(content),
+    }).finally(() => throttle.cancel());
     store.updateMessage(draft.id, {
       status: 'ok',
       content: result.text,

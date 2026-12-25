@@ -15,6 +15,7 @@ import { fetchClipboardGif } from './clipboard-gif.mjs';
 import { createWecomQr } from './wecom-qr.mjs';
 import { platformStatus, configurePlatform, disconnectPlatform, savePlatformSettings } from './platforms/index.mjs';
 import { createPlatformQr } from './platforms/qr.mjs';
+import { createTextThrottle } from './stream-throttle.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -331,14 +332,23 @@ export function createRouter({ publicDir }) {
       const question = store.addMessage({ convId: conv.id, role: 'user', content: text || '[图片]', source: 'web', images, meta: { operator: body.operator || 'web' } });
       const draft = store.addMessage({ convId: conv.id, role: 'assistant', content: '', source: 'auto:internal', status: 'streaming', meta: { internal: true, streaming: true } });
       let statusLine = '';
-      const progress = content => store.updateMessage(draft.id, { content, meta: { ...draft.meta, status: statusLine } });
+      // 增量合并写入：约 120ms 一次，避免每个 token 都落库 + 推 SSE 把事件循环堵住
+      const throttle = createTextThrottle(
+        (content) => store.updateMessage(draft.id, { content, meta: { ...draft.meta, status: statusLine } }),
+        { intervalMs: 120 },
+      );
       dispatchAutoReply(conv, text || '请描述这张图片', images, {
         internal: true, messageId: question.id, actorId: '',
-        onDelta: progress,
-        onStatus: s => { statusLine = s.kind === 'tool' ? `正在执行 ${s.name}…` : ''; progress(); },
+        onDelta: (content) => throttle.push(content),
+        onStatus: (s) => {
+          statusLine = s.kind === 'tool' ? `正在执行 ${s.name}…` : '';
+          store.updateMessage(draft.id, { meta: { ...draft.meta, status: statusLine } });
+        },
       }).then((r) => {
+        throttle.flush(r.text);
         store.updateMessage(draft.id, { status: 'ok', content: r.text, meta: { internal: true, tools: r.tools || [], promptId: r.promptId || '', model: r.model || r.provider?.name || '' } });
       }).catch((e) => {
+        throttle.cancel();
         store.updateMessage(draft.id, { status: 'error', content: `回复失败：${e.message}`, error: e.message, meta: { internal: true } });
       });
       json(res, 202, { ok: true, draft }); return true;

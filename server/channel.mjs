@@ -11,6 +11,7 @@ import { hardDenial, normalizePermission, isAuthorizationUser } from './safety.m
 import { identityForCommand } from './public-identity.mjs';
 import { messageText } from './message-content.mjs';
 import { platformSettings } from './platform-settings.mjs';
+import { createTextThrottle } from './stream-throttle.mjs';
 
 export function chunkText(text) {
   const parts = [];
@@ -343,7 +344,12 @@ export function createWecomChannel(account = {}) {
     let hasStickerTool = false;
     const conv = store.getConversation(convId);
     const render = () => (statusLine ? `${statusLine}\n\n` : '') + (text || (statusLine ? '' : '🤔 思考中…'));
-    const pushWeb = () => store.updateMessage(draft.id, { content: text || (statusLine ? `_${statusLine}_` : '_思考中…_'), meta: { streaming: true, status: statusLine } });
+    // 增量合并落库：模型每秒几十个 chunk，逐条写库会把事件循环堵住
+    const persist = createTextThrottle(
+      (content) => store.updateMessage(draft.id, { content, meta: { streaming: true, status: statusLine } }),
+      { intervalMs: 120 },
+    );
+    const pushWeb = () => persist.push(text || (statusLine ? `_${statusLine}_` : '_思考中…_'));
     const flush = async (finish) => {
       if (closed || signal.aborted) return;
       if (finish) closed = true;
@@ -398,6 +404,7 @@ export function createWecomChannel(account = {}) {
       }), cancelled.promise]);
     } catch (e) {
       signal.throwIfAborted();
+      persist.cancel();
       statusLine = ''; text = '这次回复失败了，请稍后重试。';
       try { await flush(true); }
       catch (delivery) { throw Object.assign(new Error(`${e.message}；${delivery.message}`), { uncertain: delivery.uncertain }); }
@@ -410,6 +417,7 @@ export function createWecomChannel(account = {}) {
     signal.throwIfAborted();
     text = await deliverMeme(convId, result, signal, turn);
     signal.throwIfAborted();
+    persist.flush(text);
     try { await flush(true); }
     catch (e) { e.undeliveredText = text; throw e; }
     return { ...result, text };

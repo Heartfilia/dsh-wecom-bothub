@@ -38,6 +38,7 @@ function restrictDatabaseFiles() {
 restrictDatabaseFiles();
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
   CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,              -- single | group
