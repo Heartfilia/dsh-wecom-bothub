@@ -17,6 +17,7 @@ function renderSkills() {
         <div><span>默认启用</span>${uiSwitch('skillDef'+i,s.name+'默认启用',defaults.includes(s.id),skillSaving||!s.enabled||!s.available)}</div>
         <div><span>当前会话</span>${uiSwitch('skillHere'+i,s.name+'当前会话',active.includes(s.id),skillSaving||!c||!s.enabled||!s.available)}</div></article>`;
     }).join('')}
+    <h3 class="gallery-heading">DSH 技能</h3><div id="dshSkillList" class="dsh-skill-list"><p class="hint">正在读取 DSH 技能…</p></div>
     ${selected?'<h3 class="gallery-heading">表情图库</h3>':''}<section id="skillPreview"></section>`;
   async function save(path,body,message) {
     if(skillSaving)return;
@@ -28,6 +29,7 @@ function renderSkills() {
   }
   const bind = ids => save(`/api/conversations/${encodeURIComponent(c.id)}/skills`,{ids},ids?'当前会话技能已更新':'已恢复跟随全局');
   const toggle = (ids,id) => ids.includes(id)?ids.filter(v=>v!==id):[...ids,id];
+  loadDshSkills();
   if(local) $('#followSkills').onclick=()=>bind(null);
   list.forEach((s,i)=>{
     $('#skillGlobal'+i).onclick=()=>save(`/api/skills/${s.id}/toggle`,{enabled:!s.enabled},s.enabled?'技能已停用':'技能已启用');
@@ -39,3 +41,51 @@ function renderSkills() {
   else renderStickerGallery(selected,c);
 }
 
+
+// ---------- DSH 宿主技能 ----------
+let dshSkills = null, dshSkillEnabled = null;
+
+async function loadDshSkills() {
+  const box = $('#dshSkillList');
+  if (!box) return;
+  try {
+    const result = await api('GET', '/api/skills/dsh');
+    dshSkills = result.items || [];
+    dshSkillEnabled = result.enabled;
+  } catch (e) {
+    box.innerHTML = `<p class="hint">读取 DSH 技能失败：${esc(e.message)}</p>`;
+    return;
+  }
+  renderDshSkills();
+}
+
+function renderDshSkills() {
+  const box = $('#dshSkillList');
+  if (!box) return;
+  if (!dshSkills?.length) {
+    box.innerHTML = '<p class="hint">当前 DSH 没有可用技能，或插件不在 DSH 内运行。</p>';
+    return;
+  }
+  const isOn = (name) => !dshSkillEnabled || dshSkillEnabled.includes(name);
+  box.innerHTML = dshSkills.map((s, i) => `<div class="dsh-skill">
+      <div class="skill-main"><span class="model-symbol">${uiIcon('Sparkles',18)}</span>
+        <div class="entry-main"><div class="entry-title">${esc(s.name)}</div><div class="hint">${esc(s.description || s.source || '')}</div></div></div>
+      ${uiSwitch('dshSkillSw' + i, s.name, isOn(s.name))}
+    </div>`).join('');
+  dshSkills.forEach((s, i) => {
+    const sw = $('#dshSkillSw' + i);
+    if (sw) sw.onclick = () => toggleDshSkill(s.name);
+  });
+}
+
+async function toggleDshSkill(name) {
+  const all = dshSkills.map((s) => s.name);
+  const enabled = dshSkillEnabled ? [...dshSkillEnabled] : [...all];
+  const next = enabled.includes(name) ? enabled.filter((n) => n !== name) : [...enabled, name];
+  try {
+    const result = await api('POST', '/api/skills/dsh', { enabled: next.length === all.length ? null : next });
+    dshSkillEnabled = result.enabled;
+    renderDshSkills();
+    toast(result.enabled ? `已启用 ${result.enabled.length} 个 DSH 技能` : '已允许全部 DSH 技能', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+}

@@ -16,6 +16,7 @@ import { createWecomQr } from './wecom-qr.mjs';
 import { platformStatus, configurePlatform, disconnectPlatform, savePlatformSettings } from './platforms/index.mjs';
 import { createPlatformQr } from './platforms/qr.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
+import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -426,6 +427,15 @@ export function createRouter({ publicDir }) {
       if (favorite) ids.unshift(id);
       store.setSetting('stickerFavorites', ids);
       json(res, 200, { favorites: ids }); return true;
+    }
+    // ---- DSH 宿主技能开关 ----
+    if (p === '/api/skills/dsh' && method === 'GET') {
+      json(res, 200, { items: (await getDshEngine()?.listDshSkills?.()) || [], enabled: enabledDshSkills() }); return true;
+    }
+    if (p === '/api/skills/dsh' && method === 'POST') {
+      const enabled = saveEnabledDshSkills(Array.isArray(body.enabled) ? body.enabled : null);
+      bus.emit('status');
+      json(res, 200, { ok: true, enabled }); return true;
     }
     if (p === '/api/skills' && method === 'GET') {
       json(res, 200, { items: await listSkillsWithStatus(), defaults: defaultSkillIds() }); return true;

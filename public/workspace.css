@@ -327,3 +327,10 @@
 .account-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .account-main strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-main .hint { font-size: 12px; }
+
+/* DSH 宿主技能 */
+.dsh-skill-list { display: flex; flex-direction: column; gap: 8px; }
+.dsh-skill { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.dsh-skill .skill-main { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.dsh-skill .entry-main { min-width: 0; }
+.dsh-skill .hint { font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
