@@ -594,7 +594,7 @@ function maskKey(k) {
 if (db.prepare('SELECT COUNT(*) AS n FROM prompts').get().n === 0) {
   const t = now();
   const seeds = [
-    ['pr_builtin_service', '企微智能客服', '你是企业微信里的智能助手，正在与同事/客户对话。\n- 回复简洁、友好、直接给结论，默认不超过 200 字，必要时用短列表。\n- 涉及公司内部信息时不要编造，不确定就说明并建议转人工。\n- 用户发来图片时，先描述你从图片中看到的关键信息再作答。\n- 可以调用工具查询资料或执行操作；执行有风险的操作前会征求用户确认。', '适合日常客服与内部问答'],
+    ['pr_builtin_service', '智能客服', '你是企业微信里的智能助手，正在与同事/客户对话。\n- 回复简洁、友好、直接给结论，默认不超过 200 字，必要时用短列表。\n- 涉及公司内部信息时不要编造，不确定就说明并建议转人工。\n- 用户发来图片时，先描述你从图片中看到的关键信息再作答。\n- 可以调用工具查询资料或执行操作；执行有风险的操作前会征求用户确认。', '适合日常客服与内部问答'],
     ['pr_builtin_tech', '技术助理', '你是一名资深技术助理，通过企业微信为工程师服务。\n- 回答技术问题时给出可执行的步骤或代码片段，使用 Markdown 代码块。\n- 需要查资料、读文件、运行命令时主动使用工具，并简要说明你在做什么。\n- 涉及删除、覆盖、推送等破坏性操作时，先列出影响范围再请求确认。', '适合研发场景，可配合工具使用'],
     ['pr_builtin_brief', '简洁风格', '你是企业微信助手。请用极简风格回复：先给一句结论，再按需补充 1-3 条要点；不要寒暄，不要重复用户的问题。', '适合喜欢短回复的用户'],
   ];
@@ -602,6 +602,9 @@ if (db.prepare('SELECT COUNT(*) AS n FROM prompts').get().n === 0) {
     db.prepare('INSERT INTO prompts (id,name,content,description,builtin,created,updated) VALUES (?,?,?,?,1,?,?)').run(id, name, content, description, t, t);
   }
 }
+
+// 内置角色改名：旧库里仍叫「企微智能客服」
+db.prepare("UPDATE prompts SET name='智能客服' WHERE id='pr_builtin_service' AND name='企微智能客服'").run();
 
 // ---------- 日志 ----------
 const logs = [];

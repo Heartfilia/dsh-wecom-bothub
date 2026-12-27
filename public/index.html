@@ -118,8 +118,14 @@
   .msg .mrole { font-size: 13px; font-weight: 600; margin-bottom: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .msg .sender-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
   .msg .mrole time { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
-  .role-pick { display: flex; align-items: center; min-width: 0; }
-  .role-pick select { max-width: 190px; text-align: center; text-align-last: center; padding-left: 20px; padding-right: 20px; }
+  .role-pick { position: relative; display: flex; align-items: center; }
+  .role-pick-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 170px; height: 30px; padding: 0 9px 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1; }
+  .role-pick-btn:hover { background: var(--bg-hover); }
+  .role-pick-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .role-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; display: flex; flex-direction: column; gap: 2px; min-width: 140px; max-height: 320px; overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); }
+  .role-menu button { text-align: left; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--text); white-space: nowrap; }
+  .role-menu button:hover { background: var(--bg-hover); }
+  .role-menu button.on { color: var(--brand); font-weight: 600; }
 
   .msg .mav { border: 2px solid var(--pf, transparent); }
   .pf-chip { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid var(--pf); color: var(--pf); font-weight: 500; white-space: nowrap; }
@@ -513,6 +519,16 @@ function openRenameModal(id) {
 // ---------- 聊天 ----------
 function currentConv() { return S.state?.conversations.find((c) => c.id === S.convId); }
 
+// 点击空白处收起角色菜单（只注册一次）
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.role-pick')) return;
+  const menu = document.querySelector('#roleMenu');
+  if (menu && !menu.hidden) {
+    menu.hidden = true;
+    document.querySelector('#rolePickBtn')?.setAttribute('aria-expanded', 'false');
+  }
+});
+
 function renderChatHead() {
   const c = currentConv(); const head = $('#chatHead');
   const toggle = `<button class="iconbtn" id="toggleConv" title="${S.convOpen ? '收起' : '展开'}会话列表" aria-label="切换会话列表" aria-controls="convPane" aria-expanded="${S.convOpen}">${uiIcon('PanelLeft',19)}</button>`;
@@ -524,7 +540,16 @@ function renderChatHead() {
   const wasOpen = $('#chatOptions')?.open || false;
   const perms = (S.state.permissionCatalog?.options || []).filter((o) => ['read-only', 'workspace-write'].includes(o.value));
   const prompts = S.state.prompts || [];
-  const rolePick = `<label class="role-pick" title="选择角色：会作为本会话的系统提示词；选「默认」则不套用任何角色"><select class="select compact-select" id="rolePick" aria-label="选择角色"><option value="">默认</option>${prompts.map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+  const currentRole = prompts.find((p) => p.id === c.promptId)?.name || '默认';
+  const rolePick = `<div class="role-pick" title="选择角色：会作为本会话的系统提示词；选「默认」则不套用任何角色">
+      <button type="button" class="role-pick-btn" id="rolePickBtn" aria-haspopup="menu" aria-expanded="false">
+        <span>${esc(currentRole)}</span>${uiIcon('ChevronDown',13)}
+      </button>
+      <div class="role-menu" id="roleMenu" role="menu" hidden>
+        <button type="button" role="menuitem" data-role="" class="${c.promptId ? '' : 'on'}">默认</button>
+        ${prompts.map((p) => `<button type="button" role="menuitem" data-role="${esc(p.id)}" class="${c.promptId === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}
+      </div>
+    </div>`;
   head.innerHTML = `
     ${toggle}<div class="who"><div class="nm" title="${esc(convName(c))}">${esc(convName(c))}</div><span class="tag">${c.type === 'group' ? '群聊' : '单聊'}</span><span class="tag pf-tag" style="color:${platformColor(c.platform)}" title="接入平台">${esc(platformName(c.platform))}</span></div>
     ${rolePick}
@@ -538,7 +563,17 @@ function renderChatHead() {
   $('#openWorkspace').onclick = () => $('#manageMenuBtn').click();
   $('#toggleConv').onclick = () => setConvOpen(!S.convOpen);
   $('#selPrompt').onchange = (e) => runUI(() => saveConvSetting({ promptId: e.target.value }),e.target);
-  $('#rolePick').onchange = (e) => runUI(() => saveConvSetting({ promptId: e.target.value }), e.target);
+  const roleBtn = $('#rolePickBtn'), roleMenu = $('#roleMenu');
+  roleBtn.onclick = (e) => {
+    e.stopPropagation();
+    roleMenu.hidden = !roleMenu.hidden;
+    roleBtn.setAttribute('aria-expanded', String(!roleMenu.hidden));
+  };
+  roleMenu.onclick = (e) => {
+    const item = e.target.closest('[data-role]'); if (!item) return;
+    roleMenu.hidden = true; roleBtn.setAttribute('aria-expanded', 'false');
+    runUI(() => saveConvSetting({ promptId: item.dataset.role }), roleBtn);
+  };
   $('#btnRename').onclick = () => openRenameModal(c.id);
   if ($('#showMembers')) $('#showMembers').onclick = () => openMembers();
   $('#selPerm').onchange = (e) => runUI(() => saveConvSetting({ permission: e.target.value }),e.target);
