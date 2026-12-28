@@ -141,3 +141,12 @@
   .model-editor footer .btn { padding-inline: 9px; }
   .model-editor .editor-fetch .btn { min-width: 98px; padding: 6px 8px; }
 }
+
+/* ---------- 夜间模式 ---------- */
+html[data-theme="dark"] #modelsPage,
+html[data-theme="dark"] .model-editor {
+  --ink-green: #4fd1b0; --line: #2c2d33; --muted: #a3a6ad; --soft: #1e1f23;
+}
+html[data-theme="dark"] .model-columns,
+html[data-theme="dark"] .model-entry:hover { background: var(--bg-soft); }
+html[data-theme="dark"] [data-source='dsh'] .model-symbol { background: #232a3d; color: #9db4ff; }

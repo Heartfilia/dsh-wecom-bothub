@@ -334,3 +334,12 @@
 .dsh-skill .skill-main { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 .dsh-skill .entry-main { min-width: 0; }
 .dsh-skill .hint { font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* ---------- 夜间模式（跟随 DSH 主题） ---------- */
+html[data-theme="dark"] .page-inner:not(#modelsPage),
+html[data-theme="dark"] #quickStickers {
+  --ink-green: #4fd1b0; --line: #2c2d33; --muted: #a3a6ad; --soft: #1e1f23;
+}
+html[data-theme="dark"] .conv-filters [aria-pressed=true] { background: var(--bg-hover); }
+html[data-theme="dark"] .prompt-entry:hover { background: var(--bg-soft); }
+html[data-theme="dark"] .skill-line:nth-child(even) .model-symbol { background: #232a3d; color: #9db4ff; }

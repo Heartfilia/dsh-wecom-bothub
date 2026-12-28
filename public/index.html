@@ -3,6 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script>
+  // 尽早确定主题：内嵌时由 DSH 传入 ?theme=，独立打开时跟随系统
+  (() => {
+    const q = new URLSearchParams(location.search);
+    const t = q.get('theme');
+    const dark = t ? t === 'dark' : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  })();
+</script>
+
 <title>WeBotHub</title>
 <style>
   :root {
@@ -19,6 +30,25 @@
     --mono: "SF Mono", Menlo, Consolas, monospace;
     --conv: 260px;
   }
+  /* ---------- 夜间模式：跟随 DSH 主题 ---------- */
+  html[data-theme="dark"] {
+    --bg: #16171a; --bg-soft: #1e1f23; --bg-hover: #26272c;
+    --border: #2c2d33; --border-strong: #3a3b42;
+    --text: #e6e7ea; --text-2: #a3a6ad; --text-3: #75787f;
+    --brand: #10a37f; --brand-hover: #14b892; --brand-soft: #16302a;
+    --me: #26272c; --me-text: #e6e7ea;
+    --red: #f2686c; --red-soft: #3a2224; --amber: #e5a23c; --amber-soft: #3a2f1c; --green: #10a37f; --green-soft: #16302a;
+    --shadow: 0 1px 2px rgba(0,0,0,.5);
+    --shadow-lg: 0 8px 30px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.4);
+    color-scheme: dark;
+  }
+  html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: var(--border-strong); }
+  html[data-theme="dark"] .switch { background: var(--border-strong); }
+  html[data-theme="dark"] .appr .a { color: #e8b96a; }
+  html[data-theme="dark"] .conv .av { background: #4a4d55; }
+  html[data-theme="dark"] .msg .mav { background: #4a4d55; }
+  html[data-theme="dark"] .qr-frame { background: #fff; }
+  html[data-theme="dark"] .spinner { border-color: var(--border-strong); border-top-color: var(--brand); }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
   body { font: 15px/1.6 var(--font); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
@@ -418,6 +448,21 @@ async function api(method, path, body) {
 function uiSwitch(id, label, on, disabled = false) {
   return `<button type="button" class="switch${on ? ' on' : ''}" id="${id}" role="switch" aria-checked="${!!on}" aria-label="${label}"${disabled ? ' disabled' : ''}></button>`;
 }
+// DSH 切换主题时由宿主推过来；独立打开时跟随系统
+window.addEventListener('message', (event) => {
+  if (event.origin !== location.origin) return;
+  if (event.data?.type !== 'hub-theme') return;
+  const dark = !!event.data.dark;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+});
+if (!new URLSearchParams(location.search).get('theme') && window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
+    document.documentElement.dataset.theme = event.matches ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = event.matches ? 'dark' : 'light';
+  });
+}
+
 function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`; el.textContent = msg;

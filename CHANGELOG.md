@@ -2,6 +2,12 @@
 
 版本号遵循语义化版本；`1.3.0` 之前的改动未单独整理。
 
+## 1.14.0
+
+- **跟随 DSH 主题**：客户端半读取 DSH 的夜间状态（`body[data-ds-dark-theme]`、`color-scheme`、`prefers-color-scheme`），通过 postMessage 推给内嵌工作台；切换主题时实时生效，无需刷新。
+- 工作台新增深色调色板（背景、边框、文字、气泡、开关、标签、日志框、模型/技能/角色页的局部色板）；独立打开时跟随系统 `prefers-color-scheme`。
+- iframe 以 `?theme=` 首屏渲染，避免切主题时的白屏闪烁。
+
 ## 1.13.0
 
 - **去掉 DSH 版本闸**：删除 `engines.dsh`，并把 `@deepseek-ai/dsh-*` 的 peer 范围改成 `>=0.1.7`（无上界），DSH 升级后不再被判为「不兼容」。
