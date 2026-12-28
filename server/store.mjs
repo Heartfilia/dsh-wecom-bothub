@@ -101,6 +101,7 @@ db.exec(`
     content TEXT NOT NULL,
     description TEXT DEFAULT '',
     kind TEXT NOT NULL DEFAULT 'prompt',  -- prompt | role
+    enabled INTEGER NOT NULL DEFAULT 1,   -- 停用后不在角色选择里出现，但保留配置
     builtin INTEGER DEFAULT 0,
     created INTEGER DEFAULT 0,
     updated INTEGER DEFAULT 0
@@ -153,6 +154,7 @@ for (const [col, ddl] of [
 ]) if (!cols.has(col)) db.exec(`ALTER TABLE conversations ADD COLUMN ${col} ${ddl}`);
 const pcols = new Set(db.prepare('PRAGMA table_info(prompts)').all().map((c) => c.name));
 if (!pcols.has('kind')) db.exec("ALTER TABLE prompts ADD COLUMN kind TEXT NOT NULL DEFAULT 'prompt'");
+if (!pcols.has('enabled')) db.exec("ALTER TABLE prompts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
 const mcols = new Set(db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name));
 if (!mcols.has('meta')) db.exec("ALTER TABLE messages ADD COLUMN meta TEXT DEFAULT '{}'");
 // 只从逐条记录的发言人回填，不用会话上的首位发言人推断历史身份。
@@ -222,7 +224,7 @@ const rowToApproval = (r) => r && ({
   args: r.args || '', status: r.status, decidedBy: r.decided_by || '', created: r.created, decidedAt: r.decided_at,
 });
 const rowToPrompt = (r) => r && ({
-  id: r.id, name: r.name, content: r.content, description: r.description || '', kind: r.kind === 'role' ? 'role' : 'prompt', builtin: !!r.builtin, created: r.created, updated: r.updated,
+  id: r.id, name: r.name, content: r.content, description: r.description || '', kind: r.kind === 'role' ? 'role' : 'prompt', enabled: r.enabled !== 0, builtin: !!r.builtin, created: r.created, updated: r.updated,
 });
 const rowToSkill = (r) => r && ({
   id: r.id, name: r.name, description: r.description || '', kind: r.kind, path: r.path || '',
@@ -488,12 +490,22 @@ export const store = {
     const id = existing?.id || shortId('pr');
     const t = now();
     const kind = p.kind === 'role' || existing?.kind === 'role' ? 'role' : 'prompt';
-    db.prepare(`INSERT INTO prompts (id,name,content,description,kind,builtin,created,updated) VALUES (?,?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET name=excluded.name, content=excluded.content, description=excluded.description, kind=excluded.kind, updated=excluded.updated`)
-      .run(id, p.name || '未命名提示词', p.content || '', p.description || '', kind, existing?.builtin ? 1 : 0, existing?.created || t, t);
+    const enabled = typeof p.enabled === 'boolean' ? p.enabled : existing?.enabled !== false;
+    db.prepare(`INSERT INTO prompts (id,name,content,description,kind,enabled,builtin,created,updated) VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET name=excluded.name, content=excluded.content, description=excluded.description, kind=excluded.kind, enabled=excluded.enabled, updated=excluded.updated`)
+      .run(id, p.name || '未命名提示词', p.content || '', p.description || '', kind, enabled ? 1 : 0, existing?.builtin ? 1 : 0, existing?.created || t, t);
     bus.emit('prompts');
     return this.getPrompt(id);
   },
+  /** 只切换启用状态，不动名称/正文。 */
+  setPromptEnabled(id, enabled) {
+    const row = this.getPrompt(id);
+    if (!row) return null;
+    db.prepare('UPDATE prompts SET enabled=?, updated=? WHERE id=?').run(enabled ? 1 : 0, now(), id);
+    bus.emit('prompts');
+    return this.getPrompt(id);
+  },
+
   deletePrompt(id) {
     const p = this.getPrompt(id);
     if (!p || p.builtin) return false;

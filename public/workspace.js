@@ -88,10 +88,21 @@ function renderPrompts() {
   bindScopes('defPrompt','convPrompt','defaultPrompt','promptId',renderPrompts);
   const refresh = () => {
     const filtered = list.filter(p=>(promptFilter==='all'||!!p.builtin===(promptFilter==='builtin')) && [p.name,p.description,p.content].join(' ').toLowerCase().includes(promptSearch.trim().toLowerCase()));
-    $('#promptRows').innerHTML = filtered.map(p=>`<article class="prompt-entry" data-prompt="${esc(p.id)}">
+    $('#promptRows').innerHTML = filtered.map((p,i)=>`<article class="prompt-entry${p.enabled?'':' off'}" data-prompt="${esc(p.id)}">
       <span class="model-symbol">${uiIcon(p.builtin?'BookOpen':'FileText',18)}</span><div class="entry-main"><div class="entry-title"><button data-action="edit">${esc(p.name)}</button>${p.builtin?'<span class="tag">内置</span>':''}${def===p.id?'<span class="ms-default">全局默认</span>':''}${c && (c.promptId||def)===p.id?'<span class="ms-current">当前会话</span>':''}</div>
       <div class="entry-desc">${esc(p.description||p.content.replace(/<wecom-public-identity>[\s\S]*?<\/wecom-public-identity>/g,'').trim().slice(0,160)||'未填写说明')}</div></div>
-      <small>${p.content.length} 字</small><div class="entry-actions">${uiTool('copy','CopyPlus','复制为新提示词')}${uiTool('edit','Pencil','编辑提示词')}</div></article>`).join('') || uiEmpty('FileText',promptSearch?'没有匹配的提示词':'暂无提示词');
+      <small>${p.content.length} 字</small><div class="entry-actions">${uiTool('copy','CopyPlus','复制为新提示词')}${uiTool('edit','Pencil','编辑提示词')}${uiSwitch('prOn'+i, p.name+'启用', p.enabled)}</div></article>`).join('') || uiEmpty('FileText',promptSearch?'没有匹配的提示词':'暂无提示词');
+    // 行内开关：停用后保留配置，但不出现在顶部角色选择里
+    $('#promptRows').querySelectorAll('.switch').forEach((sw, idx) => {
+      sw.onclick = () => runUI(async () => {
+        const target = filtered[idx];
+        if (!target) return;
+        const next = !target.enabled;
+        await api('POST', `/api/prompts/${encodeURIComponent(target.id)}/toggle`, { enabled: next });
+        toast(next ? '角色已启用' : '角色已停用，顶部选择里不再显示', 'ok');
+        await loadState();
+      }, sw);
+    });
   };
   refresh();
   $('#newPrompt').onclick = () => promptEditor({ kind: 'role' });

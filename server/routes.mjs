@@ -404,6 +404,12 @@ export function createRouter({ publicDir }) {
       await getDshEngine()?.refreshPrompt?.(saved.id);
       json(res, 200, saved); return true;
     }
+    if ((m = p.match(/^\/api\/prompts\/([^/]+)\/toggle$/)) && method === 'POST') {
+      const saved = store.setPromptEnabled(m[1], body.enabled !== false);
+      if (!saved) { json(res, 404, { error: '角色不存在' }); return true; }
+      await getDshEngine()?.refreshPrompt?.(saved.id);
+      json(res, 200, saved); return true;
+    }
     if ((m = p.match(/^\/api\/prompts\/([^/]+)$/)) && method === 'DELETE') {
       const ok = store.deletePrompt(m[1]);
       if (ok) await getDshEngine()?.refreshDefaults?.();

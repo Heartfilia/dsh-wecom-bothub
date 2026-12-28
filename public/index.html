@@ -275,6 +275,7 @@
   .modal { background: var(--bg); border-radius: 20px; width: min(660px, calc(100vw - 40px)); max-height: calc(100vh - 60px); overflow-y: auto; box-shadow: 0 30px 80px rgba(0,0,0,.25); }
   .modal .mh { padding: 20px 24px 8px; display: flex; justify-content: space-between; align-items: center; }
   .modal .mh h3 { font-size: 17px; font-weight: 700; }
+  .prompt-entry.off { opacity: .55; }
   .pf { width: 7px; height: 7px; border-radius: 50%; background: var(--pf); flex: none; display: inline-block; margin-right: 5px; }
   .pf-tag { border-color: currentColor; }
 
@@ -544,8 +545,9 @@ function renderChatHead() {
   }
   const wasOpen = $('#chatOptions')?.open || false;
   const perms = (S.state.permissionCatalog?.options || []).filter((o) => ['read-only', 'workspace-write'].includes(o.value));
-  const prompts = S.state.prompts || [];
-  const currentRole = prompts.find((p) => p.id === c.promptId)?.name || '默认';
+  const allPrompts = S.state.prompts || [];
+  const prompts = allPrompts.filter((p) => p.enabled !== false);
+  const currentRole = allPrompts.find((p) => p.id === c.promptId)?.name || '默认';
   const rolePick = `<div class="role-pick" title="选择角色：会作为本会话的系统提示词；选「默认」则不套用任何角色">
       <button type="button" class="role-pick-btn" id="rolePickBtn" aria-haspopup="menu" aria-expanded="false">
         <span>${esc(currentRole)}</span>${uiIcon('ChevronDown',13)}
@@ -564,7 +566,12 @@ function renderChatHead() {
       <button type="button" data-auto="off" class="${c.autoReply && S.state.autoReply ? '' : 'on'}" ${S.state.autoReply ? '' : 'disabled'}>人工</button>
     </span></div>
     <details class="chat-options" id="chatOptions" ${wasOpen ? 'open' : ''}><summary aria-label="会话设置" title="会话设置">${modelUI.icon('SlidersHorizontal')}<span>会话设置</span></summary><div class="options-panel">
-      <div class="field"><label for="selPrompt">角色</label><select class="sel" id="selPrompt"><option value="">默认</option>${(S.state.prompts || []).map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="selPrompt">角色</label><select class="sel" id="selPrompt"><option value="">默认</option>${(() => {
+        const enabled = (S.state.prompts || []).filter((p) => p.enabled !== false);
+        const bound = (S.state.prompts || []).find((p) => p.id === c.promptId);
+        const list = bound && bound.enabled === false ? [...enabled, bound] : enabled;
+        return list.map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}${p.enabled === false ? '（已停用）' : ''}</option>`).join('');
+      })()}</select></div>
       <div class="field"><label for="selPerm">权限档位</label><select class="sel" id="selPerm" ${perms.length?'':'disabled'}><option value="">跟随全局默认</option>${perms.map((o) => `<option value="${esc(o.value)}" ${c.permission === o.value ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint effective-permission">${esc(permissionHint(c))}</span></div>
       <div class="row"><button class="btn ghost sm" id="btnRename">修改备注</button><button class="btn ghost sm" onclick="switchView('skills')">会话技能</button><button class="btn ghost sm" id="btnReset">重置上下文</button></div>
     </div></details><button class="iconbtn" id="openWorkspace" title="工作台管理" aria-label="工作台管理">${modelUI.icon('LayoutGrid',18)}</button>`;

@@ -39,3 +39,18 @@ test('会话绑定角色后能读回', () => {
   assert.equal(conv.promptId, role.id);
   assert.equal(store.getPrompt(conv.promptId).kind, 'role');
 });
+
+test('角色默认启用，可单独停用并保留配置', () => {
+  const role = store.savePrompt({ name: '临时角色', content: '设定', kind: 'role' });
+  assert.equal(role.enabled, true, '新建角色默认启用');
+
+  const off = store.setPromptEnabled(role.id, false);
+  assert.equal(off.enabled, false);
+  assert.equal(store.getPrompt(role.id).name, '临时角色', '停用不改名称/正文');
+
+  const edited = store.savePrompt({ id: role.id, name: '临时角色2', content: '设定2' });
+  assert.equal(edited.enabled, false, '编辑不会把它重新打开');
+
+  assert.equal(store.setPromptEnabled(role.id, true).enabled, true);
+  assert.equal(store.setPromptEnabled('nope', false), null);
+});
