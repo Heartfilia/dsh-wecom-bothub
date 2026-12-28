@@ -740,11 +740,11 @@ function renderComposer() {
   cp.innerHTML = `
     <div class="attach" id="attach"></div>
     <div class="cbox" id="cbox">
-      <textarea id="inp" rows="1" aria-describedby="composerNote" placeholder="${draft.mode === 'manual' ? '人工回复，发送到企业微信…' : '向 Agent 提问…'}"></textarea>
+      <textarea id="inp" rows="1" aria-describedby="composerNote" placeholder="${draft.mode === 'manual' ? '能工智人，发送到企业微信…' : '向 Agent 提问…'}"></textarea>
       <div class="cbar">
         <button class="cb-btn" id="btnImg" title="选择图片" aria-label="选择图片">${modelUI.icon('Image',18)}</button>
         ${draft.mode==='manual' && S.state.stickerFrequency && S.state.skills.some(s=>s.kind==='stickers') ? `<button class="cb-btn" id="btnStickers" title="快捷表情" aria-label="快捷表情" aria-haspopup="dialog">${uiIcon('Smile',18)}</button>` : ''}
-        <span class="seg"><button data-m="manual" class="${S.composerMode === 'manual' ? 'active' : ''}">人工回复</button><button data-m="ask" class="${S.composerMode === 'ask' ? 'active' : ''}" ${autoOn ? 'disabled title="自动回复开启时不能问 Agent，先把顶部切到「人工」"' : ''}>问 Agent</button></span>
+        <span class="seg"><button data-m="manual" class="${S.composerMode === 'manual' ? 'active' : ''}">能工智人</button><button data-m="ask" class="${S.composerMode === 'ask' ? 'active' : ''}" ${autoOn ? 'disabled title="自动回复开启时不能问 Agent，先把顶部切到「人工」"' : ''}>问 Agent</button></span>
         <div class="spacer"></div>
         ${modelPickerHTML(c)}
         <button class="send" id="btnSend" title="发送" aria-label="发送消息">${modelUI.icon('Send',17)}</button>

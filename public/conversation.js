@@ -26,7 +26,7 @@ function updateComposer(draft) {
   const conv = currentConv();
   const blocked = manual && conv.mock !== S.state.wecom.mock;
   const dest = !manual ? '仅工作台可见' : blocked ? '当前会话与发送模式不符' : conv.mock ? '仅模拟，不发送到企微' : `发送至 ${convName(conv)}`;
-  $('#inp').placeholder = !manual ? '向 Agent 提问…' : conv.mock ? '输入模拟回复…' : '人工回复，发送到企业微信…';
+  $('#inp').placeholder = !manual ? '向 Agent 提问…' : conv.mock ? '输入模拟回复…' : '能工智人，发送到企业微信…';
   $('#inp').readOnly = draft.sending;
   $('#btnImg').disabled = draft.sending;
   if ($('#btnStickers')) $('#btnStickers').disabled = draft.sending;
