@@ -2,6 +2,11 @@
 
 版本号遵循语义化版本；`1.3.0` 之前的改动未单独整理。
 
+## 1.15.0
+
+- **启动兼容性自检**：加载时读取 DSH 版本，核对已验证列表（0.3.0-rc.5 / 0.4.0-rc.1）以及依赖的宿主 API（defineTool / sandboxPolicy / userApproval / webTools）与 8 个服务是否都在；结果写入 `diag:compat`。
+- 设置页在版本未验证或缺少 API/服务时显示黄色提示条，列出缺什么，但不阻止插件运行。
+
 ## 1.14.0
 
 - **跟随 DSH 主题**：客户端半读取 DSH 的夜间状态（`body[data-ds-dark-theme]`、`color-scheme`、`prefers-color-scheme`），通过 postMessage 推给内嵌工作台；切换主题时实时生效，无需刷新。

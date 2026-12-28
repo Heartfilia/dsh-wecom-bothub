@@ -17,6 +17,7 @@ import { platformStatus, configurePlatform, disconnectPlatform, savePlatformSett
 import { createPlatformQr } from './platforms/qr.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
+import { readCompat } from './compat.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -148,6 +149,7 @@ export function createRouter({ publicDir }) {
     return {
       wecom: { status: channel.status, text: channel.statusText, configured: accounts.length > 0, accounts: accounts.length, mock: channel.mock },
       platforms: platformStatus(),
+      compat: readCompat(),
       autoReply: store.getSetting('autoReply', true),
       botName: store.getSetting('botName', '企微助手'),
       stickerFrequency: store.getSetting('stickerFrequency', 'normal'),

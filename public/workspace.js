@@ -166,7 +166,15 @@ function renderSettings() {
   const platforms = st.platforms || [];
   const tabs = [...platforms.map((p) => [`p:${p.id}`, p.name]), ['runtime', '运行设置'], ['logs', '运行日志']];
   if (!tabs.some(([key]) => key === settingsTab)) settingsTab = platforms[0] ? `p:${platforms[0].id}` : 'runtime';
+  const compat = st.compat;
+  const compatBanner = compat?.warning ? `<div class="compat-banner">${uiIcon('AlertCircle',16)}<div>
+      <strong>当前 DSH ${esc(compat.version || '版本未知')} 不在已验证列表内</strong>
+      <p class="hint">已验证：0.3.0-rc.5 / 0.4.0-rc.1。插件仍会继续运行；若发现功能异常，请查看「运行日志」。</p>
+      ${compat.missingApis?.length ? `<p class="hint">缺少 API：${esc(compat.missingApis.join('、'))}</p>` : ''}
+      ${compat.missingServices?.length ? `<p class="hint">缺少服务：${esc(compat.missingServices.join('、'))}</p>` : ''}
+    </div></div>` : '';
   page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span id="connectionState"></span></header>
+    ${compatBanner}
     ${uiTabs(tabs, settingsTab)}
     ${platforms.map((p) => platformPane(p)).join('')}
     <section class="settings-pane" data-panel="runtime">

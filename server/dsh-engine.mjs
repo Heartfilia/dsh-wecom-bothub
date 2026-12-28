@@ -34,6 +34,16 @@ try { dshWebTools = await import('@deepseek-ai/dsh-tool-web'); } catch { /* 旧�
 /** 整轮回复的超时兜底：模型侧卡死时，避免消息永远停在“思考中” */
 const REPLY_TIMEOUT_MS = 480_000;
 
+/** 供兼容性自检：宿主提供的 API 是否都拿到了。 */
+export function hostApiProbe() {
+  return {
+    defineTool: !!defineTool,
+    sandboxPolicy: !!setSandboxMode,
+    userApproval: !!setApprovalPolicy,
+    webTools: !!dshWebTools,
+  };
+}
+
 function asksForHost(text) {
   if (/(?:不要|不用|别|禁止|无需|不是).{0,8}(?:本机|本地电脑|你的电脑)/.test(text)) return false;
   return /本机|本地电脑|机器人所在.{0,5}(?:电脑|主机)|你(?:的|这台)(?:电脑|主机)/.test(text);

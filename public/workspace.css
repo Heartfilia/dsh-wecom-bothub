@@ -343,3 +343,8 @@ html[data-theme="dark"] #quickStickers {
 html[data-theme="dark"] .conv-filters [aria-pressed=true] { background: var(--bg-hover); }
 html[data-theme="dark"] .prompt-entry:hover { background: var(--bg-soft); }
 html[data-theme="dark"] .skill-line:nth-child(even) .model-symbol { background: #232a3d; color: #9db4ff; }
+
+/* DSH 兼容性提示 */
+.compat-banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 14px; border: 1px solid var(--amber); border-radius: 12px; background: var(--amber-soft); color: var(--text); }
+.compat-banner strong { display: block; font-size: 13.5px; }
+.compat-banner .hint { margin-top: 3px; font-size: 12px; }
