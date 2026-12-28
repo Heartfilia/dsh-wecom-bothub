@@ -34,9 +34,49 @@
 ## 环境要求
 
 - **Node.js ≥ 22.13**：数据层使用 `node:sqlite`，低版本会在启动时报错。仓库带 `.nvmrc`，`nvm use` 即可。
-- **DSH Desktop**：插件模式必需。插件不锁定 DSH 版本（`package.json` 不再声明 `engines.dsh`），已在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上验证；DSH 大版本调整接口时可能需要重新适配。
+- **DSH Desktop**：插件模式必需。插件不锁定 DSH 版本，升级不会被版本号拒绝；已验证的版本与自检机制见 [DSH 兼容性](#dsh-兼容性)。
 - **macOS**：`start.sh` / `stop.sh` 依赖 `lsof`、`open`、`nvm`；其他平台可以只用 `npm start`，但未做验证。
 - 依赖只有两个运行时包：`@wecom/aibot-node-sdk`、`shell-quote`（均为 npm 公开包，MIT）。
+
+## DSH 兼容性
+
+插件的 `package.json` **不声明 `engines.dsh`**，`@deepseek-ai/dsh-*` 的 peer 范围也只保留下限（`>=0.1.7`）。所以 DSH 升级时不会被版本闸拒绝，不会出现「此插件与当前 DSH 版本不兼容」。
+
+代价是兼容性不再由版本号保证，改由**启动自检 + 实际验证**兜底。
+
+### 已验证版本
+
+| DSH 版本 | 验证内容 |
+| --- | --- |
+| `0.3.0-rc.5` | 加载、企微长连接收发、Agent 回复、审批、Web 工作台 |
+| `0.4.0-rc.1` | 加载、多平台收发、统一收件箱、角色、主题跟随、兼容性自检 |
+
+新版本验证通过后，把它加进 [`server/compat.mjs`](server/compat.mjs) 的 `TESTED_DSH_VERSIONS` 数组即可，自检会据此判断。
+
+### 启动自检
+
+插件加载时（失败也不影响启动）会：
+
+1. 读取宿主版本（运行时服务 `getVersion()`，拿不到则读安装目录里的 `dsh/package.json`）
+2. 核对依赖的宿主 API：`defineTool`、`sandboxPolicy`、`userApproval`、`webTools`
+3. 核对依赖的服务：`agents`、`sessions`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`webServer`、`skills`
+
+结果写入设置 `diag:compat`，并随 `/api/state` 暴露。**版本不在已验证列表，或缺了 API / 服务时，设置页顶部会出现黄色提示条，列出缺失项，但插件照常运行。**
+
+```json
+{ "version": "0.4.0-rc.1", "tested": true, "missingApis": [], "missingServices": [], "warning": false }
+```
+
+### 升级 DSH 后建议做一次快速验证
+
+1. 插件管理器里该插件是否 `applied`（没被标记失败）
+2. 左侧「WeBotHub」入口是否还在
+3. 发一条消息，确认能正常回复
+4. 若异常：看设置页的提示条、`data/hub.db` 里的 `diag:lastError`，或「运行日志」
+
+### 自检的边界
+
+自检只能发现「东西不见了」（服务缺失、API 导出消失），发现不了「东西还在但语义变了」——比如某个事件名没变、回调参数含义却改了。这类问题只能靠上面的实际验证暴露。
 
 ## 快速开始（作为 DSH 插件）
 
