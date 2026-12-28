@@ -2,6 +2,11 @@
 
 版本号遵循语义化版本；`1.3.0` 之前的改动未单独整理。
 
+## 1.12.0
+
+- 兼容 DSH 0.4.0-rc.1：`engines.dsh` 从 `^0.3.0-rc.5` 调整为 `^0.4.0-rc.1`。
+- 已核对 0.4 的 `applyWebSearchTool` / `applyWebFetchTool` / `defineTool` / `setSandboxMode` / `setApprovalPolicy` 签名未变，`tools/pre-execute` 与 `approval/request` 事件仍存在。
+
 ## 1.11.0
 
 - 角色列表每行新增启用开关（复制/编辑之后）：新建角色默认启用，停用后行会变淡。
