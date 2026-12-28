@@ -285,6 +285,11 @@
   .toast.ok { background: #065f46; } .toast.err { background: #7f1d1d; }
   @keyframes pop { from { transform: translateY(8px); opacity: 0; } }
   .auto-control { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; white-space: nowrap; }
+  .auto-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .auto-seg button { padding: 4px 11px; font-size: 12.5px; line-height: 1.4; color: var(--text-2); background: transparent; transition: background .15s, color .15s; }
+  .auto-seg button.on { background: var(--brand); color: #fff; }
+  .auto-seg button:disabled { opacity: .45; cursor: not-allowed; }
+  .auto-seg button:not(.on):not(:disabled):hover { background: var(--bg-hover); }
   .chat-options { position: static; }
   .chat-options > summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; }
   .chat-options > summary::-webkit-details-marker { display: none; }
@@ -554,7 +559,10 @@ function renderChatHead() {
     ${toggle}<div class="who"><div class="nm" title="${esc(convName(c))}">${esc(convName(c))}</div><span class="tag">${c.type === 'group' ? '群聊' : '单聊'}</span><span class="tag pf-tag" style="color:${platformColor(c.platform)}" title="接入平台">${esc(platformName(c.platform))}</span></div>
     ${rolePick}
     ${c.type === 'group' ? `<button class="iconbtn" id="showMembers" aria-label="群成员与记忆" title="群成员与记忆">${uiIcon('Users',18)}</button>` : ''}
-    <div class="auto-control"><span>${S.state.autoReply ? '自动回复' : '全局已关闭'}</span><button class="switch ${c.autoReply && S.state.autoReply ? 'on' : ''}" id="swAuto" role="switch" aria-checked="${!!(c.autoReply && S.state.autoReply)}" aria-label="自动回复" ${S.state.autoReply ? '' : 'disabled'}></button></div>
+    <div class="auto-control"><span class="auto-seg" id="autoSeg" role="group" aria-label="自动回复" title="${S.state.autoReply ? '自动：Agent 直接回复；人工：只记录消息，由你手动回复' : '全局自动回复已关闭，可在「连接与设置」中开启'}">
+      <button type="button" data-auto="on" class="${c.autoReply && S.state.autoReply ? 'on' : ''}" ${S.state.autoReply ? '' : 'disabled'}>自动</button>
+      <button type="button" data-auto="off" class="${c.autoReply && S.state.autoReply ? '' : 'on'}" ${S.state.autoReply ? '' : 'disabled'}>人工</button>
+    </span></div>
     <details class="chat-options" id="chatOptions" ${wasOpen ? 'open' : ''}><summary aria-label="会话设置" title="会话设置">${modelUI.icon('SlidersHorizontal')}<span>会话设置</span></summary><div class="options-panel">
       <div class="field"><label for="selPrompt">角色</label><select class="sel" id="selPrompt"><option value="">默认</option>${(S.state.prompts || []).map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="selPerm">权限档位</label><select class="sel" id="selPerm" ${perms.length?'':'disabled'}><option value="">跟随全局默认</option>${perms.map((o) => `<option value="${esc(o.value)}" ${c.permission === o.value ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint effective-permission">${esc(permissionHint(c))}</span></div>
@@ -577,13 +585,21 @@ function renderChatHead() {
   $('#btnRename').onclick = () => openRenameModal(c.id);
   if ($('#showMembers')) $('#showMembers').onclick = () => openMembers();
   $('#selPerm').onchange = (e) => runUI(() => saveConvSetting({ permission: e.target.value }),e.target);
-  $('#swAuto').onclick = e => runUI(async () => {
-    const enabled = !c.autoReply;
-    await api('POST', `/api/conversations/${encodeURIComponent(c.id)}/auto-reply`, { enabled });
-    const target = S.state.conversations.find(item => item.id === c.id);
-    if (target) target.autoReply = enabled;
-    renderChatHead(); renderConvList();
-  },e.currentTarget);
+  const autoSeg = $('#autoSeg');
+  if (autoSeg) autoSeg.onclick = (e) => {
+    const btn = e.target.closest('[data-auto]');
+    if (!btn || btn.disabled) return;
+    const enabled = btn.dataset.auto === 'on';
+    if (enabled === !!c.autoReply) return;
+    runUI(async () => {
+      await api('POST', `/api/conversations/${encodeURIComponent(c.id)}/auto-reply`, { enabled });
+      const target = S.state.conversations.find(item => item.id === c.id);
+      if (target) target.autoReply = enabled;
+      // 自动回复开启时输入区只能是「人工回复」，不能问 Agent
+      if (enabled) S.composerMode = 'manual';
+      renderChatHead(); renderConvList(); renderComposer();
+    }, btn);
+  };
   $('#btnReset').onclick = () => { if (confirm(`重置「${convName(c)}」的 Agent 上下文？聊天记录会保留。`)) runUI(async () => {
     const result = await api('POST', conversationPath(c.id, 'reset'));
     if (!result.ok) throw new Error(result.error || '未能重置上下文');
@@ -717,6 +733,9 @@ function refreshModelPicker() {
 function renderComposer() {
   const c = currentConv(); const cp = $('#composer');
   if (!c) { cp.innerHTML = ''; return; }
+  // 自动回复开启时，输入区只能是人工回复；只有顶部切到「人工」后才能问 Agent
+  const autoOn = !!(c.autoReply && S.state.autoReply);
+  if (autoOn) S.composerMode = 'manual';
   const draft = getDraft();
   cp.innerHTML = `
     <div class="attach" id="attach"></div>
@@ -725,7 +744,7 @@ function renderComposer() {
       <div class="cbar">
         <button class="cb-btn" id="btnImg" title="选择图片" aria-label="选择图片">${modelUI.icon('Image',18)}</button>
         ${draft.mode==='manual' && S.state.stickerFrequency && S.state.skills.some(s=>s.kind==='stickers') ? `<button class="cb-btn" id="btnStickers" title="快捷表情" aria-label="快捷表情" aria-haspopup="dialog">${uiIcon('Smile',18)}</button>` : ''}
-        <span class="seg"><button data-m="manual" class="${S.composerMode === 'manual' ? 'active' : ''}">人工回复</button><button data-m="ask" class="${S.composerMode === 'ask' ? 'active' : ''}">问 Agent</button></span>
+        <span class="seg"><button data-m="manual" class="${S.composerMode === 'manual' ? 'active' : ''}">人工回复</button><button data-m="ask" class="${S.composerMode === 'ask' ? 'active' : ''}" ${autoOn ? 'disabled title="自动回复开启时不能问 Agent，先把顶部切到「人工」"' : ''}>问 Agent</button></span>
         <div class="spacer"></div>
         ${modelPickerHTML(c)}
         <button class="send" id="btnSend" title="发送" aria-label="发送消息">${modelUI.icon('Send',17)}</button>
@@ -770,7 +789,10 @@ function renderComposer() {
   renderAttach();
   cp.querySelectorAll('.seg button').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.m === draft.mode));
-    b.onclick = () => { S.composerMode = b.dataset.m; renderComposer(); $('#inp')?.focus(); };
+    b.onclick = () => {
+      if (b.disabled) return;
+      S.composerMode = b.dataset.m; renderComposer(); $('#inp')?.focus();
+    };
   });
 }
 
@@ -821,6 +843,11 @@ function receiveEvent(ev, d) {
         renderConvList();
         if (S.view === 'models' && (prevModel !== d.model || i < 0)) renderModels();
         if (d.id === S.convId && prev) {
+          if (prev.autoReply !== d.autoReply) {
+            // 自动回复被别的入口打开时，输入区立即退回「人工回复」
+            if (d.autoReply && S.state.autoReply) S.composerMode = 'manual';
+            if (S.view === 'chat') { renderChatHead(); renderComposer(); }
+          }
           if (prev.stickerFrequency !== d.stickerFrequency || prev.remark !== d.remark || JSON.stringify(prev.skillIds)!==JSON.stringify(d.skillIds)) refreshStickerBrowsers();
           if (S.view==='skills' && JSON.stringify(prev.skillIds)!==JSON.stringify(d.skillIds)) renderSkills();
           if (S.view==='prompts' && prev.promptId!==d.promptId) renderPrompts();
