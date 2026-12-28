@@ -33,7 +33,7 @@
 ## 环境要求
 
 - **Node.js ≥ 22.13**：数据层使用 `node:sqlite`，低版本会在启动时报错。仓库带 `.nvmrc`，`nvm use` 即可。
-- **DSH Desktop**：插件模式必需（当前针对 `0.3.0-rc.5` 验证，见 `package.json` 的 `engines.dsh`）。
+- **DSH Desktop**：插件模式必需。插件不锁定 DSH 版本（`package.json` 不再声明 `engines.dsh`），已在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上验证；DSH 大版本调整接口时可能需要重新适配。
 - **macOS**：`start.sh` / `stop.sh` 依赖 `lsof`、`open`、`nvm`；其他平台可以只用 `npm start`，但未做验证。
 - 依赖只有两个运行时包：`@wecom/aibot-node-sdk`、`shell-quote`（均为 npm 公开包，MIT）。
 
