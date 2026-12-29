@@ -665,6 +665,7 @@ export function createRouter({ publicDir }) {
           ...(body.botName !== undefined ? { botName: body.botName } : {}),
           ...(body.autoReply !== undefined ? { autoReply: body.autoReply } : {}),
           ...(body.authorizationUsers !== undefined ? { authorizationUsers: normalizeAuthorizationUsers(body.authorizationUsers) } : {}),
+          ...(body.publicMode !== undefined ? { publicMode: body.publicMode === true } : {}),
         });
         json(res, 200, { ok: true, settings: saved, platforms: platformStatus() });
       } catch (e) { json(res, 400, { error: e.message }); }

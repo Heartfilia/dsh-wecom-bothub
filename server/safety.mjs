@@ -212,3 +212,38 @@ export function mergeHardDenyRules(rules = []) {
   const rest = (Array.isArray(rules) ? rules : []).filter((rule) => !HARD_DENY_RULES.some((deny) => deny.id === rule?.id));
   return [...hardDenyStoreRules(), ...rest];
 }
+
+/**
+ * 外部 IM 入站的默认拒绝门控。
+ * - 配置了白名单：只有名单内的人能触发 Agent；
+ * - 白名单为空：除非机主显式开启「公开模式」，否则拒绝所有外部发送者；
+ * - 连发送者 ID 都拿不到时一律拒绝（无法核验身份）。
+ * @returns {{allowed: boolean, reason: 'whitelisted'|'public-mode'|'not-whitelisted'|'no-whitelist'|'no-sender'}}
+ */
+export function inboundDecision(userId, { users = [], publicMode = false } = {}) {
+  const id = String(userId || '').trim();
+  if (!id) return { allowed: false, reason: 'no-sender' };
+  const list = Array.isArray(users) ? users.filter(Boolean) : [];
+  if (list.length) return isAuthorizationUser(id, list)
+    ? { allowed: true, reason: 'whitelisted' }
+    : { allowed: false, reason: 'not-whitelisted' };
+  if (publicMode) return { allowed: true, reason: 'public-mode' };
+  return { allowed: false, reason: 'no-whitelist' };
+}
+
+const denialNotices = new Map();
+/** 拒绝提示每会话最多 5 分钟一次，避免刷屏。 */
+export function shouldSendDenialNotice(convId, intervalMs = 5 * 60_000) {
+  const now = Date.now();
+  const last = denialNotices.get(convId) || 0;
+  if (now - last < intervalMs) return false;
+  denialNotices.set(convId, now);
+  if (denialNotices.size > 500) denialNotices.delete(denialNotices.keys().next().value);
+  return true;
+}
+
+export function denialText(reason) {
+  if (reason === 'no-whitelist') return '未授权：这个机器人还没有配置使用者白名单，外部消息不会触发 Agent。请机主在 WeBotHub「连接与设置」里添加白名单，或显式开启公开模式。';
+  if (reason === 'not-whitelisted') return '未授权：你不在这个机器人的使用者白名单内，消息不会触发 Agent。请联系机主在 WeBotHub 中添加。';
+  return '未授权：无法核验发送者身份，消息不会触发 Agent。';
+}

@@ -7,7 +7,7 @@
 import { WSClient, generateReqId } from '@wecom/aibot-node-sdk';
 import { store, log, bus } from './store.mjs';
 import { dispatchAutoReply, getDshEngine, listAllModels, modelLabelOf, isDshModel } from './engine.mjs';
-import { hardDenial, normalizePermission, isAuthorizationUser } from './safety.mjs';
+import { hardDenial, normalizePermission, isAuthorizationUser, inboundDecision, shouldSendDenialNotice, denialText } from './safety.mjs';
 import { identityForCommand } from './public-identity.mjs';
 import { messageText } from './message-content.mjs';
 import { platformSettings } from './platform-settings.mjs';
@@ -314,6 +314,20 @@ export function createWecomChannel(account = {}) {
       throw e;
     }
     log('info', `收到消息 ${convId} type=${body.msgtype} len=${t.length} images=${images.length} quote=${body.quote?.msgtype || 'none'} quoteLen=${quote?.text.length || 0}`);
+
+    // 默认拒绝：外部消息（含单聊命令）必须先通过身份门控才会驱动 Agent 或改动会话设置。
+    // 白名单为空时只有机主显式开启「公开模式」才放行；mock 会话豁免。
+    if (!this.mock) {
+      const access = platformSettings('wecom');
+      const gate = inboundDecision(actorId, { users: access.authorizationUsers, publicMode: access.publicMode });
+      if (!gate.allowed) {
+        log('warn', `入站被拒绝（${gate.reason}）conv=${convId} user=${actorId || '未知'} type=${body.chattype}`);
+        if (shouldSendDenialNotice(convId)) {
+          try { await this.replyFrame(frame, denialText(gate.reason), { signal }); } catch { /* 拒绝提示发送失败不影响主流程 */ }
+        }
+        return;
+      }
+    }
 
     if (decision) return this.cmdDecide(frame, convId, pending, decision.outcome, decision);
     if (command) {

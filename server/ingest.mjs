@@ -7,6 +7,7 @@ import { dispatchAutoReply } from './engine.mjs';
 import { sendText } from './outbound.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
 import { platformSettings } from './platform-settings.mjs';
+import { inboundDecision, shouldSendDenialNotice, denialText } from './safety.mjs';
 
 /**
  * @param {object} input
@@ -38,7 +39,16 @@ export async function ingestIncoming({ platform, convId, type = 'single', chatid
   });
   bus.emit('conversation', store.getConversation(convId));
 
-  if (!conv.autoReply || !platformSettings(platform).autoReply) return;
+  // 默认拒绝：外部 IM 消息必须先通过身份门控，才会驱动 DSH Agent。
+  const access = platformSettings(platform);
+  const gate = inboundDecision(userId, { users: access.authorizationUsers, publicMode: access.publicMode });
+  if (!gate.allowed) {
+    log('warn', `${platform} 入站被拒绝（${gate.reason}）conv=${convId} user=${userId || '未知'}`);
+    if (shouldSendDenialNotice(convId)) await sendText(conv, denialText(gate.reason)).catch(() => {});
+    return;
+  }
+
+  if (!conv.autoReply || !access.autoReply) return;
   const draft = store.addMessage({
     convId, role: 'assistant', content: '', source: 'auto:dsh',
     status: 'streaming', meta: { platform, streaming: true },

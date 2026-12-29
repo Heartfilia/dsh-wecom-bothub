@@ -18,6 +18,8 @@ export function platformSettings(id) {
     authorizationUsers: Array.isArray(saved.authorizationUsers)
       ? saved.authorizationUsers
       : store.getSetting('authorizationUsers', []),
+    // 默认关闭：白名单为空时拒绝所有外部消息，除非机主显式开启
+    publicMode: saved.publicMode === true,
   };
 }
 
@@ -27,6 +29,7 @@ export function savePlatformSettings(id, patch = {}) {
   if (patch.botName !== undefined) next.botName = String(patch.botName || '').trim().replace(/^@/, '').slice(0, 64);
   if (patch.autoReply !== undefined) next.autoReply = !!patch.autoReply;
   if (patch.authorizationUsers !== undefined) next.authorizationUsers = patch.authorizationUsers;
+  if (patch.publicMode !== undefined) next.publicMode = !!patch.publicMode;
   all[id] = next;
   store.setSetting('platformSettings', all);
   bus.emit('status');

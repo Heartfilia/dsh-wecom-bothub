@@ -232,19 +232,21 @@ function renderSettings() {
     };
   });
   page.querySelectorAll('form[data-pf-settings]').forEach((form) => {
-    const toggle = form.querySelector('[role="switch"]');
-    if (toggle) toggle.onclick = () => {
-      const on = !toggle.classList.contains('on');
-      toggle.classList.toggle('on', on);
-      toggle.setAttribute('aria-checked', String(on));
-    };
+    form.querySelectorAll('[role="switch"]').forEach((sw) => {
+      sw.onclick = () => {
+        const on = !sw.classList.contains('on');
+        sw.classList.toggle('on', on);
+        sw.setAttribute('aria-checked', String(on));
+      };
+    });
     form.onsubmit = (e) => {
       e.preventDefault();
       const id = form.dataset.pfSettings;
       const body = {
         botName: form.querySelector('[data-set="botName"]').value,
         authorizationUsers: form.querySelector('[data-set="authorizationUsers"]').value,
-        autoReply: !!form.querySelector('[role="switch"]')?.classList.contains('on'),
+        autoReply: !!form.querySelector(`#pfAuto-${id}`)?.classList.contains('on'),
+        publicMode: !!form.querySelector(`#pfPublic-${id}`)?.classList.contains('on'),
       };
       runUI(async () => {
         await api('POST', `/api/platforms/${id}/settings`, body);
@@ -325,7 +327,8 @@ function platformPane(p) {
       <form class="settings-block" data-pf-settings="${p.id}">
         <div class="field"><label for="pf-${p.id}-name">机器人名称</label><input class="input" id="pf-${p.id}-name" data-set="botName" maxlength="64" value="${esc(s.botName || '')}" placeholder="群里 @ 机器人时使用的名字"></div>
         <div class="section-line settings-footer"><div><h3>自动回复</h3><p class="hint">关闭后该平台只记录消息，不自动回复。</p></div>${uiSwitch(`pfAuto-${p.id}`, '自动回复', s.autoReply, !p.available)}</div>
-        <div class="field"><label for="pf-${p.id}-auth">审批授权使用者</label><input class="input" id="pf-${p.id}-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"></div>
+        <div class="field"><label for="pf-${p.id}-auth">使用者白名单</label><input class="input" id="pf-${p.id}-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"><div class="hint">默认拒绝：白名单为空且未开启公开模式时，所有外部消息都不会触发 Agent。</div></div>
+        <div class="section-line settings-footer"><div><h3>公开模式</h3><p class="hint">开启后允许白名单外的任何人触发机器人。</p></div>${uiSwitch(`pfPublic-${p.id}`, '公开模式', s.publicMode, !p.available)}</div>
         <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Save')}保存平台设置</button></div>
       </form>
       ${p.id === 'wecom' ? `<div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>` : ''}
@@ -355,7 +358,8 @@ function wecomPane(p) {
       <form class="settings-block" data-pf-settings="wecom">
         <div class="field"><label for="pf-wecom-name">机器人名称（群内 @ 用）</label><input class="input" id="pf-wecom-name" data-set="botName" maxlength="64" value="${esc(s.botName || '')}"></div>
         <div class="section-line settings-footer"><div><h3>自动回复</h3><p class="hint">关闭后该平台只记录消息，不自动回复。</p></div>${uiSwitch('pfAuto-wecom', '自动回复', s.autoReply)}</div>
-        <div class="field"><label for="pf-wecom-auth">审批授权使用者</label><input class="input" id="pf-wecom-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"></div>
+        <div class="field"><label for="pf-wecom-auth">使用者白名单</label><input class="input" id="pf-wecom-auth" data-set="authorizationUsers" value="${esc((s.authorizationUsers || []).join(' '))}" placeholder="用空格或逗号分隔"><div class="hint">默认拒绝：白名单为空且未开启公开模式时，所有外部消息都不会触发 Agent。</div></div>
+        <div class="section-line settings-footer"><div><h3>公开模式</h3><p class="hint">开启后允许白名单外的任何人触发机器人；只建议在受控群聊里临时使用。</p></div>${uiSwitch('pfPublic-wecom', '公开模式', s.publicMode)}</div>
         <div class="form-actions"><button class="btn primary" type="submit">${uiIcon('Save')}保存平台设置</button></div>
       </form>
       <div class="section-line settings-footer"><div><h3>模拟模式</h3><p class="hint">模拟期间不收发真实企微消息。</p></div><button class="btn" id="wcMock"></button></div>
