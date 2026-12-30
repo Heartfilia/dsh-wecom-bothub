@@ -214,7 +214,18 @@
   /* 输入区：悬浮圆角卡片 */
   .composer { padding: 8px 24px 20px; }
   .cp-inner { max-width: 812px; margin: 0 auto; }
-  .cbox { border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg); box-shadow: 0 4px 20px rgba(31,35,40,.04); padding: 12px 14px; transition: border .15s; }
+  .cbox { position: relative; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg); box-shadow: 0 4px 20px rgba(31,35,40,.04); padding: 12px 14px; transition: border .15s, box-shadow .18s; }
+  /* 自绘光标：隐藏原生 caret，用一层会闪的竖线跟随 */
+  #inp.has-custom-caret { caret-color: transparent; }
+  .caret-layer { position: absolute; left: 0; top: 0; width: 2px; border-radius: 1px; background: var(--brand); pointer-events: none; will-change: transform; animation: caretBlink 1.1s step-end infinite; transition: transform .06s linear; }
+  .caret-layer[hidden] { display: none; }
+  .caret-mirror { position: absolute; visibility: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box; }
+  @keyframes caretBlink { 50% { opacity: 0; } }
+  .cbox.typing { box-shadow: 0 0 0 3px rgba(16, 163, 127, .16), 0 4px 20px rgba(31,35,40,.04); }
+  @media (prefers-reduced-motion: reduce) {
+    .caret-layer { animation: none; transition: none; }
+    .cbox.typing { box-shadow: 0 4px 20px rgba(31,35,40,.04); }
+  }
   .cbox:focus-within { border-color: var(--brand); }
   .cbox.drag { border-color: var(--brand); background: var(--brand-soft); }
   .cbox textarea { width: 100%; border: none; background: transparent; resize: none; outline: none; font-size: 15px; line-height: 1.6; max-height: 180px; padding: 4px 4px 8px; }
@@ -420,6 +431,7 @@
 
 <script src="hub-auth.js"></script>
 <script src="models.js"></script>
+<script src="caret.js"></script>
 <script src="workspace.js"></script>
 <script src="skills-ui.js"></script>
 <script src="stickers.js"></script>
@@ -836,6 +848,7 @@ function renderComposer() {
     <div class="cnote" id="composerNote" role="status"></div>`;
   const ta = $('#inp');
   ta.value = draft.text;
+  if (window.initCaret) window.initCaret(ta);
   const resize = () => { ta.style.height = 'auto'; ta.style.height = Math.min(180, ta.scrollHeight) + 'px'; };
   if (draft.text) resize();
   ta.oninput = () => { resize(); draft.text = ta.value; draft.requestId = ''; updateComposer(draft); };
