@@ -566,7 +566,8 @@ export class DshEngine {
     let handle;
     try { handle = await this.ctx.agents.create({
       sessionId,
-      meta: { cwd },
+      // 工作台自行展示对话；保留成员隔离，但不占用 DSH 主会话列表。
+      meta: { cwd, origin: 'side' },
       ...(model ? { agentOptions: { provider: model.provider, model: model.model } } : {}),
       // 与 DSH 自己的会话一致：setup 里安装模型选择 + 挂载 Agent 预设（文件系统 / Shell / 搜索等完整工具集）
       setup: async (agentCtx, agent) => {
