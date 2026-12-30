@@ -173,7 +173,7 @@ function renderSettings() {
       ${compat.missingApis?.length ? `<p class="hint">缺少 API：${esc(compat.missingApis.join('、'))}</p>` : ''}
       ${compat.missingServices?.length ? `<p class="hint">缺少服务：${esc(compat.missingServices.join('、'))}</p>` : ''}
     </div></div>` : '';
-  page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span id="connectionState"></span></header>
+  page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span class="scope-label">v${esc(st.version || '')}</span><span id="connectionState"></span></header>
     ${compatBanner}
     ${uiTabs(tabs, settingsTab)}
     ${platforms.map((p) => platformPane(p)).join('')}

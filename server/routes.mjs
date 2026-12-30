@@ -19,10 +19,16 @@ import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { readCompat } from './compat.mjs';
 import { capabilityCatalog, saveCapabilities } from './capabilities.mjs';
+import { readFileSync } from 'node:fs';
 import { accessMatrix, singleAccess } from './roles.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
+
+const PLUGIN_VERSION = (() => {
+  try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || ''; }
+  catch { return ''; }
+})();
 
 const json = (res, code, data) => {
   if (res.writableEnded) return;
@@ -151,6 +157,7 @@ export function createRouter({ publicDir }) {
     return {
       wecom: { status: channel.status, text: channel.statusText, configured: accounts.length > 0, accounts: accounts.length, mock: channel.mock },
       platforms: platformStatus(),
+      version: PLUGIN_VERSION,
       compat: readCompat(),
       capabilities: capabilityCatalog(),
       autoReply: store.getSetting('autoReply', true),
@@ -737,6 +744,8 @@ export function createRouter({ publicDir }) {
         const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }[ext] || 'application/octet-stream';
         res.setHeader('x-content-type-options', 'nosniff');
         res.setHeader('referrer-policy', 'no-referrer');
+        // 插件会随版本更新前端文件，禁止启发式缓存，普通刷新即可拿到新版
+        res.setHeader('cache-control', 'no-store');
         // 页面使用内联脚本与内联样式，script/style 需要 'unsafe-inline'；其余仍按同源收紧。
         if (ext === '.html') res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
         res.writeHead(200, { 'content-type': mime });
