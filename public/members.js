@@ -135,14 +135,17 @@ async function openSingleAccess() {
   const values = { ...globalValues, ...(access.values || {}) };
   const dlg = document.createElement('dialog');
   dlg.id = 'singleAccessPanel';
-  dlg.className = 'model-editor';
+  dlg.className = 'model-editor compact';
   dlg.innerHTML = `<form><header><h2>本会话权限</h2>${uiTool('close','X','关闭')}</header>
     <div class="editor-body">
       <div class="members-group">${uiIcon('UserRound',18)}<strong>${esc(convName(conv))}</strong><span class="hint">仅作用于这个私聊</span></div>
       <p class="hint">默认跟随全局「审批与权限 → 能力」；改成自定义后只影响本会话。「控制电脑」由内置安全规则锁定。</p>
-      <div class="role-seg" id="singleAccMode">
-        <button type="button" data-mode="inherit">跟随全局</button>
-        <button type="button" data-mode="custom">自定义</button>
+      <div class="row" style="align-items:center;gap:10px">
+        <div class="role-seg" id="singleAccMode">
+          <button type="button" data-mode="inherit">跟随全局</button>
+          <button type="button" data-mode="custom">自定义</button>
+        </div>
+        <span class="tag" id="singleAccHint"></span>
       </div>
       <div class="access-table" id="singleAccTable">
         <div class="access-head"><span>能力</span><span>允许</span></div>
@@ -156,10 +159,14 @@ async function openSingleAccess() {
   const seg = find('#singleAccMode');
   const paint = () => {
     seg.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    const hint = find('#singleAccHint');
+    if (hint) hint.textContent = mode === 'inherit' ? '当前使用全局设置' : '仅影响本会话';
     for (const c of caps) {
       const sw = find('#sacc-' + c.id);
       if (!sw) continue;
-      sw.disabled = mode === 'inherit';
+      // 保持正常亮度：只是不可改，不置灰，方便看清全局开了哪些
+      sw.classList.toggle('locked', mode === 'inherit');
+      sw.setAttribute('aria-disabled', String(mode === 'inherit'));
       const on = mode === 'inherit' ? globalValues[c.id] !== false : values[c.id] !== false;
       sw.classList.toggle('on', on);
       sw.setAttribute('aria-checked', String(on));
@@ -203,7 +210,7 @@ async function openGroupAccess() {
   const access = data.access || { member: {}, admin: {} };
   const dlg = document.createElement('dialog');
   dlg.id = 'groupAccessPanel';
-  dlg.className = 'model-editor';
+  dlg.className = 'model-editor compact';
   dlg.innerHTML = `<form><header><h2>本群权限</h2>${uiTool('close','X','关闭')}</header>
     <div class="editor-body">
       <div class="members-group">${uiIcon('ShieldCheck',18)}<strong>${esc(convName(conv))}</strong><span class="hint">仅作用于本群</span></div>

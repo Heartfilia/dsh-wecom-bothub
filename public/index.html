@@ -152,9 +152,13 @@
   .role-seg button { padding: 4px 12px; font-size: 13px; color: var(--text-2); }
   .role-seg button.on { background: var(--brand); color: #fff; }
   .access-table { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-  .access-head, .access-row { display: grid; grid-template-columns: 1fr 84px 84px; align-items: center; gap: 8px; }
-  .access-head { font-size: 12px; color: var(--text-3); }
-  .access-row { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+  .access-head, .access-row { display: grid; grid-template-columns: minmax(88px, 1fr) 64px 64px; align-items: center; gap: 8px; }
+  .access-head span:not(:first-child), .access-row .switch { justify-self: center; }
+  .access-head { font-size: 12px; color: var(--text-3); padding: 0 2px; }
+  .access-row { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 13.5px; }
+  #singleAccTable .access-head, #singleAccTable .access-row { grid-template-columns: minmax(88px, 1fr) 64px; }
+  .switch.locked { cursor: default; }
+  .model-editor.compact { width: min(100%, 430px); }
   .tag.gold { color: #b8860b; border-color: currentColor; }
   .role-pick { position: relative; display: flex; align-items: center; }
   .role-pick-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 170px; height: 30px; padding: 0 9px 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1; }
