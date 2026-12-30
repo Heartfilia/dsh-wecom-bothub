@@ -626,7 +626,7 @@ function renderChatHead() {
         return list.map((p) => `<option value="${esc(p.id)}" ${c.promptId === p.id ? 'selected' : ''}>${esc(p.name)}${p.enabled === false ? '（已停用）' : ''}</option>`).join('');
       })()}</select></div>
       <div class="field"><label for="selPerm">权限档位</label><select class="sel" id="selPerm" ${perms.length?'':'disabled'}><option value="">跟随全局默认</option>${perms.map((o) => `<option value="${esc(o.value)}" ${c.permission === o.value ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select><span class="hint effective-permission">${esc(permissionHint(c))}</span></div>
-      <div class="row"><button class="btn ghost sm" id="btnRename">修改备注</button><button class="btn ghost sm" onclick="switchView('skills')">会话技能</button>${c.type === 'group' ? '<button class="btn ghost sm" id="btnGroupAccess">本群权限</button>' : ''}<button class="btn ghost sm" id="btnReset">重置上下文</button></div>
+      <div class="row"><button class="btn ghost sm" id="btnRename">修改备注</button><button class="btn ghost sm" onclick="switchView('skills')">会话技能</button><button class="btn ghost sm" id="btnConvAccess">${c.type === 'group' ? '本群权限' : '本会话权限'}</button><button class="btn ghost sm" id="btnReset">重置上下文</button></div>
     </div></details><button class="iconbtn" id="openWorkspace" title="工作台管理" aria-label="工作台管理">${modelUI.icon('LayoutGrid',18)}</button>`;
   $('#openWorkspace').onclick = () => $('#manageMenuBtn').click();
   $('#toggleConv').onclick = () => setConvOpen(!S.convOpen);
@@ -643,7 +643,7 @@ function renderChatHead() {
     runUI(() => saveConvSetting({ promptId: item.dataset.role }), roleBtn);
   };
   $('#btnRename').onclick = () => openRenameModal(c.id);
-  if ($('#btnGroupAccess')) $('#btnGroupAccess').onclick = () => openGroupAccess();
+  if ($('#btnConvAccess')) $('#btnConvAccess').onclick = () => openConversationAccess();
   if ($('#showMembers')) $('#showMembers').onclick = () => openMembers();
   $('#selPerm').onchange = (e) => runUI(() => saveConvSetting({ permission: e.target.value }),e.target);
   const autoSeg = $('#autoSeg');

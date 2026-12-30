@@ -19,7 +19,7 @@ import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { readCompat } from './compat.mjs';
 import { capabilityCatalog, saveCapabilities } from './capabilities.mjs';
-import { accessMatrix } from './roles.mjs';
+import { accessMatrix, singleAccess } from './roles.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -262,21 +262,31 @@ export function createRouter({ publicDir }) {
       await getDshEngine()?.refreshMember?.(conv.id, m[2]);
       json(res, 200, members); return true;
     }
-    // 本群能力矩阵（成员 / 管理员；拥有者默认全开）
+    // 会话能力矩阵：群聊按角色，单聊按「跟随全局 / 自定义」
     if ((m = p.match(/^\/api\/conversations\/([^/]+)\/access$/)) && ['GET','POST'].includes(method)) {
       const conv = store.getConversation(m[1]);
       if (!conv) { json(res, 404, { error: '会话不存在' }); return true; }
+      const isGroup = conv.type === 'group';
       if (method === 'POST') {
-        const clean = { member: {}, admin: {} };
-        for (const role of ['member', 'admin']) {
-          for (const [key, value] of Object.entries(body?.[role] || {})) {
-            if (typeof value === 'boolean') clean[role][key] = value;
+        if (isGroup) {
+          const clean = { member: {}, admin: {} };
+          for (const role of ['member', 'admin']) {
+            for (const [key, value] of Object.entries(body?.[role] || {})) {
+              if (typeof value === 'boolean') clean[role][key] = value;
+            }
           }
+          store.setConversationAccess(conv.id, clean);
+          json(res, 200, { ok: true, access: accessMatrix(store.getConversation(conv.id)) }); return true;
         }
-        store.setConversationAccess(conv.id, clean);
-        json(res, 200, { ok: true, access: accessMatrix(store.getConversation(conv.id)) }); return true;
+        const mode = body?.mode === 'custom' ? 'custom' : 'inherit';
+        const values = {};
+        for (const [key, value] of Object.entries(body?.values || {})) {
+          if (typeof value === 'boolean') values[key] = value;
+        }
+        store.setConversationAccess(conv.id, { single: { mode, values } });
+        json(res, 200, { ok: true, access: singleAccess(store.getConversation(conv.id)) }); return true;
       }
-      json(res, 200, { access: accessMatrix(conv), conversation: conv }); return true;
+      json(res, 200, { access: isGroup ? accessMatrix(conv) : singleAccess(conv), conversation: conv }); return true;
     }
     if ((m = p.match(/^\/api\/conversations\/([^/]+)\/read$/)) && method === 'POST') {
       if (!Number.isSafeInteger(body.through) || body.through < 1) { json(res, 400, { error: '未指定已读位置' }); return true; }

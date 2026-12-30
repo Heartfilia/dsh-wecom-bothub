@@ -6,7 +6,7 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wecom-hub-roles-'));
 const { store } = await import('../server/store.mjs');
-const { accessMatrix, memberRole, roleCapabilityDenial, canApprove } = await import('../server/roles.mjs');
+const { accessMatrix, memberRole, roleCapabilityDenial, canApprove, singleAccess, singleAccessDenial } = await import('../server/roles.mjs');
 
 store.upsertConversation({ id: 'g_test', type: 'group', chatid: 'g_test', platform: 'wecom' });
 store.upsertConversation({ id: 's_test', type: 'single', chatid: 's_test', platform: 'wecom' });
@@ -59,4 +59,26 @@ test('矩阵默认值全开', () => {
   for (const role of ['member', 'admin']) {
     for (const key of ['read', 'write', 'exec', 'net', 'skills']) assert.equal(matrix[role][key], true);
   }
+});
+
+test('单聊默认跟随全局：不产生拒绝', () => {
+  const conv = store.getConversation('s_test');
+  const access = singleAccess(conv);
+  assert.equal(access.mode, 'inherit');
+  assert.equal(singleAccessDenial(conv, 'bash'), '');
+});
+
+test('单聊改成自定义并关闭命令后，只影响该会话', () => {
+  store.setConversationAccess('s_test', { single: { mode: 'custom', values: { exec: false } } });
+  const conv = store.getConversation('s_test');
+  assert.equal(singleAccess(conv).mode, 'custom');
+  assert.match(singleAccessDenial(conv, 'bash'), /自定义权限/);
+  assert.equal(singleAccessDenial(conv, 'read'), '', '未关闭的能力不受影响');
+  const group = store.getConversation('g_test');
+  assert.equal(singleAccessDenial(group, 'bash'), '', '群聊不走单聊逻辑');
+});
+
+test('单聊改回跟随全局后恢复', () => {
+  store.setConversationAccess('s_test', { single: { mode: 'inherit' } });
+  assert.equal(singleAccessDenial(store.getConversation('s_test'), 'bash'), '');
 });

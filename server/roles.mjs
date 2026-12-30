@@ -4,7 +4,7 @@
  * - 拥有者（owner）：每个群唯一，拥有全部权限（内置硬限制除外）。
  * - 管理员（admin）：多人，能力由本群矩阵决定。
  * - 成员（member）：能力同样由本群矩阵决定。
- * 单聊不套用本群矩阵，仍然只受全局能力开关约束。
+ * 单聊不套用本群矩阵：默认跟随全局能力开关，也可以在该会话里改成自定义。
  */
 import { store } from './store.mjs';
 import { capabilityOf, isCapabilityAllowed } from './capabilities.mjs';
@@ -52,4 +52,29 @@ export function canApprove(conv, userId, whitelist = []) {
     if (role === 'owner' || role === 'admin') return true;
   }
   return Array.isArray(whitelist) && whitelist.includes(id);
+}
+
+const DEFAULT_VALUES = { read: true, write: true, exec: true, net: true, skills: true };
+
+/** 单聊权限：默认 inherit（跟随全局），custom 时使用自己的 values。 */
+export function singleAccess(conv) {
+  const saved = (conv?.access && conv.access.single) || {};
+  return {
+    mode: saved.mode === 'custom' ? 'custom' : 'inherit',
+    values: { ...DEFAULT_VALUES, ...(saved.values || {}) },
+  };
+}
+
+/** 单聊自定义权限的拒绝原因；inherit 时返回空串。 */
+export function singleAccessDenial(conv, toolName) {
+  if (!conv || conv.type === 'group') return '';
+  const access = singleAccess(conv);
+  if (access.mode !== 'custom') return '';
+  const cap = capabilityOf(toolName);
+  if (!cap || cap.locked) return '';
+  if (!isCapabilityAllowed(toolName)) return '';
+  if (access.values[cap.id] === false) {
+    return `「${cap.name}」在本会话的自定义权限里已关闭，本次调用被拒绝。可在会话设置 → 本会话权限 里调整。`;
+  }
+  return '';
 }

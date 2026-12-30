@@ -116,6 +116,83 @@ async function openMembers(selectedId) {
   } catch (err) { body.textContent = err.message; }
 }
 
+function openConversationAccess() {
+  const conv = currentConv();
+  if (!conv) return;
+  return conv.type === 'group' ? openGroupAccess() : openSingleAccess();
+}
+
+async function openSingleAccess() {
+  const conv = currentConv();
+  if (!conv || $('#singleAccessPanel')) return;
+  let data;
+  try { data = await api('GET', `/api/conversations/${encodeURIComponent(conv.id)}/access`); }
+  catch (e) { toast(e.message, 'err'); return; }
+  const caps = (S.state.capabilities || []).filter((c) => !c.locked);
+  const globalValues = Object.fromEntries((S.state.capabilities || []).map((c) => [c.id, c.enabled]));
+  const access = data.access || { mode: 'inherit', values: globalValues };
+  let mode = access.mode === 'custom' ? 'custom' : 'inherit';
+  const values = { ...globalValues, ...(access.values || {}) };
+  const dlg = document.createElement('dialog');
+  dlg.id = 'singleAccessPanel';
+  dlg.className = 'model-editor';
+  dlg.innerHTML = `<form><header><h2>本会话权限</h2>${uiTool('close','X','关闭')}</header>
+    <div class="editor-body">
+      <div class="members-group">${uiIcon('UserRound',18)}<strong>${esc(convName(conv))}</strong><span class="hint">仅作用于这个私聊</span></div>
+      <p class="hint">默认跟随全局「审批与权限 → 能力」；改成自定义后只影响本会话。「控制电脑」由内置安全规则锁定。</p>
+      <div class="role-seg" id="singleAccMode">
+        <button type="button" data-mode="inherit">跟随全局</button>
+        <button type="button" data-mode="custom">自定义</button>
+      </div>
+      <div class="access-table" id="singleAccTable">
+        <div class="access-head"><span>能力</span><span>允许</span></div>
+        ${caps.map((c) => `<div class="access-row"><span>${esc(c.name)}</span>${uiSwitch('sacc-' + c.id, c.name, values[c.id] !== false)}</div>`).join('')}
+      </div>
+    </div>
+    <footer><div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="singleAccSave">保存</button></footer></form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const find = (sel) => $(sel, dlg);
+  const seg = find('#singleAccMode');
+  const paint = () => {
+    seg.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    for (const c of caps) {
+      const sw = find('#sacc-' + c.id);
+      if (!sw) continue;
+      sw.disabled = mode === 'inherit';
+      const on = mode === 'inherit' ? globalValues[c.id] !== false : values[c.id] !== false;
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', String(on));
+    }
+  };
+  seg.onclick = (e) => {
+    const btn = e.target.closest('[data-mode]');
+    if (!btn) return;
+    mode = btn.dataset.mode;
+    paint();
+  };
+  for (const c of caps) {
+    const sw = find('#sacc-' + c.id);
+    if (sw) sw.onclick = () => {
+      if (mode === 'inherit') return;
+      const on = !sw.classList.contains('on');
+      values[c.id] = on;
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', String(on));
+    };
+  }
+  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = () => dlg.close();
+  dlg.onclose = () => dlg.remove();
+  paint();
+  find('#singleAccSave').onclick = () => runUI(async () => {
+    const payload = { mode, values: {} };
+    for (const c of caps) payload.values[c.id] = values[c.id] !== false;
+    await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/access`, payload);
+    dlg.close();
+    toast(mode === 'custom' ? '本会话已改为自定义权限' : '本会话已跟随全局权限', 'ok');
+  }, find('#singleAccSave'));
+}
+
 async function openGroupAccess() {
   const conv = currentConv();
   if (conv?.type !== 'group' || $('#groupAccessPanel')) return;
