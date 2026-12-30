@@ -11,7 +11,7 @@ const SETTING = 'capabilities';
 export const CAPABILITIES = [
   { id: 'read', name: '读取文件', hint: 'read / glob / grep 等只读工具', patterns: [/^(?:read|read_file|glob|grep|ls|list_files|list_dir)$/i] },
   { id: 'write', name: '写入文件', hint: 'write / edit / apply_patch 等修改工作区的工具', patterns: [/^(?:write|write_file|edit|apply_patch|create_file|delete_file|move_file|mkdir)$/i] },
-  { id: 'exec', name: '执行命令', hint: 'bash / shell / 终端命令', patterns: [/^(?:bash|sh|shell|exec|run_command|terminal|powershell|cmd)$/i] },
+  { id: 'exec', name: '执行命令', hint: 'bash / shell / 终端命令，含 open -a 这类打开本地应用的操作', patterns: [/^(?:bash|sh|shell|exec|run_command|terminal|powershell|cmd)$/i] },
   { id: 'net', name: '联网', hint: 'web_search / web_fetch', patterns: [/^web_(?:search|fetch)$/i] },
   { id: 'skills', name: '技能与其他', hint: 'skill 等扩展工具', patterns: [/^skill$/i] },
   { id: 'computer', name: '控制电脑', hint: '截图、录屏、GUI 自动化、进程控制', locked: true, patterns: [/computer|screenshot|screencapture|clipboard|gui|mouse|keyboard/i] },
