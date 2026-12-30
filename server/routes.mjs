@@ -19,7 +19,7 @@ import { createPlatformQr } from './platforms/qr.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { readCompat } from './compat.mjs';
-import { capabilityCatalog, saveCapabilities } from './capabilities.mjs';
+import { capabilityCatalog, capabilitySettings, saveCapabilities } from './capabilities.mjs';
 import { readFileSync } from 'node:fs';
 import { accessMatrix, singleAccess } from './roles.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
@@ -282,24 +282,24 @@ export function createRouter({ publicDir }) {
       }
       if (method === 'POST') {
         if (isGroup) {
-          const clean = { member: {}, admin: {} };
-          for (const role of ['member', 'admin']) {
+          const clean = accessMatrix(conv);
+          for (const role of ['member', 'admin', 'owner']) {
             for (const [key, value] of Object.entries(body?.[role] || {})) {
-              if (typeof value === 'boolean') clean[role][key] = value;
+              if (Object.hasOwn(clean[role], key) && typeof value === 'boolean') clean[role][key] = value;
             }
           }
           store.setConversationAccess(conv.id, clean);
           json(res, 200, { ok: true, access: accessMatrix(store.getConversation(conv.id)) }); return true;
         }
         const mode = body?.mode === 'custom' ? 'custom' : 'inherit';
-        const values = {};
+        const values = singleAccess(conv).values;
         for (const [key, value] of Object.entries(body?.values || {})) {
-          if (typeof value === 'boolean') values[key] = value;
+          if (Object.hasOwn(values, key) && typeof value === 'boolean') values[key] = value;
         }
         store.setConversationAccess(conv.id, { single: { mode, values } });
         json(res, 200, { ok: true, access: singleAccess(store.getConversation(conv.id)) }); return true;
       }
-      json(res, 200, { access: isGroup ? accessMatrix(conv) : singleAccess(conv), conversation: conv }); return true;
+      json(res, 200, { access: isGroup ? accessMatrix(conv) : singleAccess(conv), defaults: capabilitySettings(), conversation: conv }); return true;
     }
     if ((m = p.match(/^\/api\/conversations\/([^/]+)\/read$/)) && method === 'POST') {
       if (!Number.isSafeInteger(body.through) || body.through < 1) { json(res, 400, { error: '未指定已读位置' }); return true; }

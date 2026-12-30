@@ -19,6 +19,7 @@ import { hardDenial, normalizePermission, isAuthorizationUser, workspaceViolatio
 import { OPEN_WEB_TOOLS, isOpenNetworkOperation } from './network-permissions.mjs';
 import { DirectAgentRoutes } from './direct-agent.mjs';
 import { HARDWARE_TOOL, readLocalHardware } from './local-hardware.mjs';
+import { APPS_TOOL, PLUGINS_TOOL, isInventory, runningApps, installedPlugins } from './inventory.mjs';
 import { isDshSkillBlocked, enabledDshSkills } from './dsh-skills.mjs';
 import { conversationCapabilityDenial } from './roles.mjs';
 import { withQuote } from './message-content.mjs';
@@ -120,6 +121,7 @@ export function globToRegExp(glob) {
  * @returns 'allow' | 'deny' | 'ask'
  */
 export function evaluateRules(rules, { toolName, args }) {
+  if (toolName === 'plugin_manager') return 'deny';
   // 表情发送和只读图库清单已获授权，不套用 Shell 的内容匹配和只读默认拒绝。
   if (isOpenStickerTool(toolName)) return 'allow';
   if (OPEN_WEB_TOOLS.includes(toolName)) return 'allow';
@@ -143,7 +145,7 @@ export function evaluateRules(rules, { toolName, args }) {
   }
   if (openNetwork) return 'allow';
   // 固定只读工具遵守显式规则；本机硬件查询还须在执行时校验本轮发言人。
-  if (toolName === HARDWARE_TOOL) return 'allow';
+  if (toolName === HARDWARE_TOOL || isInventory(toolName)) return 'allow';
   if (rules?.mode === 'auto-allow') return 'allow';
   if (rules?.mode === 'readonly') return 'deny';
   return 'ask';
@@ -244,6 +246,7 @@ export class DshEngine {
       }
       const name = exec?.name;
       const args = exec?.arguments;
+      if (name === 'plugin_manager') return { kind: 'deny', reason: `机器人不允许管理插件。仅查询已安装的 DSH 插件请使用 ${PLUGINS_TOOL}，查询 Mac 运行应用请使用 ${APPS_TOOL}。` };
       const reason = hardDenial(name, args);
       if (reason) {
         log('warn', `硬拒绝 ${convId}: ${reason}`);
@@ -433,6 +436,34 @@ export class DshEngine {
     return result;
   }
 
+  registerInventoryTools(agentCtx, key, toolFactory = defineTool) {
+    if (!toolFactory || !agentCtx.tools?.register) return;
+    for (const [name, description, read] of [
+      [APPS_TOOL, '查询机器人所在 Mac 正在运行的应用名称（最多 100 个），不含进程参数或窗口内容。', runningApps],
+      [PLUGINS_TOOL, '只读查询 DSH 已安装插件包的名称、版本、启用状态（最多 100 个）。', () => installedPlugins(this.ctx.get('pluginManager'))],
+    ]) {
+      agentCtx.tools.register(toolFactory({
+        name, description, parameters: {},
+        output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+        execute: async () => {
+          const chat = this.chats.get(key);
+          const turn = chat?.current;
+          const check = () => {
+            const conv = chat && store.getConversation(chat.convId);
+            if (!conv || !turn?.actorId || turn.quoteOnly || turn.signal?.aborted || chat.toolsLocked || this.chats.get(key)?.current !== turn) throw new Error('当前会话或发言人不可用，拒绝查询。');
+            const denied = conversationCapabilityDenial(conv, turn.actorId, name);
+            if (denied) throw new Error(denied);
+            if (evaluateRules(store.getRules(), { toolName: name, args: {} }) === 'deny') throw new Error('命令规则明确拒绝该查询。');
+          };
+          check();
+          const result = await read();
+          check();
+          return result;
+        },
+      }));
+    }
+  }
+
   registerHardwareTool(agentCtx, convId, toolFactory = defineTool) {
     if (!toolFactory || !agentCtx.tools?.register) {
       log('warn', '本机硬件查询无法挂载：当前 DSH 宿主没有工具注册接口');
@@ -553,6 +584,7 @@ export class DshEngine {
         await this.mountPreset(agentCtx, conv.agentPreset);
         await this.registerWebTools(agentCtx, conv.id, agent);
         this.registerHardwareTool(agentCtx, key);
+        this.registerInventoryTools(agentCtx, key);
         this.registerSkills(agentCtx, conv, defineTool, agent, key);
         // 命令规则在任意权限档位下都生效（DSH 原生审批只覆盖“提权”场景）
         this.interceptAgentTools(agentCtx, conv.id, cwd, key);
@@ -602,6 +634,9 @@ export class DshEngine {
       ? store.groupContent(conv.id, chat.current?.actorId, text, quote) : withQuote(text, quote);
     if (!chat.internal && !chat.toolsLocked && asksForHost(text) && /配置|硬件|处理器|内存|显卡|磁盘|硬盘|CPU|GPU|系统版本|对比|比较/i.test(text)) {
       body += `\n【当前发言中的本机指运行机器人的电脑，请调用 ${HARDWARE_TOOL} 获取当前配置。读取失败时说明原因，不要用历史截图代替。】`;
+    }
+    if (!chat.internal && !chat.toolsLocked && /后台应用|运行中?的?应用|运行中?的?软件|插件列表|插件清单|已安装.*插件/.test(text)) {
+      body += `\n【“后台应用”默认指机器人所在 Mac 的运行应用，只用 ${APPS_TOOL}；明确查询 DSH 插件才用 ${PLUGINS_TOOL}。被拒绝时说明原因并停止，不访问后台地址、不索要令牌、不改用 Shell 或历史结果。】`;
     }
     const promptContent = prompt?.content || chat.directProvider?.system_prompt;
     if (promptContent && !chat.promptApplied) {
@@ -729,13 +764,14 @@ export class DshEngine {
     if (signal.aborted) return 'cancelled';
     log('info', `收到审批请求: ${request.toolName || 'unknown'}${request.reason ? ` (${request.reason})` : ''} → 会话 ${chat.convId}`);
     const toolName = request.toolName || 'unknown';
+    if (toolName === 'plugin_manager') return 'rejected';
     const tc = request.callId ? chat.toolCalls.get(request.callId) : null;
     const args = tc?.args ?? {};
     const convForAccess = store.getConversation(chat.convId);
     const capabilityReason = conversationCapabilityDenial(convForAccess, chat.current?.actorId || '', toolName);
     if (capabilityReason) {
       log('warn', `能力已关闭，拒绝 ${chat.convId}: ${toolName}`);
-      return { kind: 'deny', reason: capabilityReason };
+      return 'rejected';
     }
     if (toolName === 'skill' && isDshSkillBlocked(args?.name)) {
       log('warn', `技能未启用，已拒绝: ${args?.name} → 会话 ${chat.convId}`);
@@ -746,6 +782,7 @@ export class DshEngine {
     const denialReason = hardReason || workspaceReason;
     const rules = store.getRules();
     const decision = denialReason ? 'deny' : evaluateRules(rules, { toolName, args });
+    if (isInventory(toolName) && decision === 'allow' && convForAccess && turn?.actorId) return 'allowed-once';
     if (isOpenNetworkOperation(toolName, args) && decision === 'allow') {
       log('info', `开放联网操作自动放行：${toolName} → 会话 ${chat.convId}`);
       return 'allowed-once';

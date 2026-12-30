@@ -5,6 +5,7 @@
  * 默认只开放读取/写入/命令/联网/技能，电脑控制始终锁定（内置硬拒绝，勾选也不能放开）。
  */
 import { store, bus } from './store.mjs';
+import { APPS_TOOL, PLUGINS_TOOL } from './inventory.mjs';
 
 const SETTING = 'capabilities';
 
@@ -13,7 +14,9 @@ export const CAPABILITIES = [
   { id: 'write', name: '写入文件', hint: 'write / edit / apply_patch 等修改工作区的工具', patterns: [/^(?:write|write_file|edit|apply_patch|create_file|delete_file|move_file|mkdir)$/i] },
   { id: 'exec', name: '执行命令', hint: 'bash / shell / 终端命令，含 open -a 这类打开本地应用的操作', patterns: [/^(?:bash|sh|shell|exec|run_command|terminal|powershell|cmd)$/i] },
   { id: 'net', name: '联网', hint: 'web_search / web_fetch', patterns: [/^web_(?:search|fetch)$/i] },
-  { id: 'skills', name: '技能与其他', hint: 'skill 等扩展工具', patterns: [/^skill$/i] },
+  { id: 'skills', name: '技能', hint: '调用已启用的技能', patterns: [/^skill$/i] },
+  { id: 'apps', name: '查看后台运行应用', hint: '仅返回机器人所在 Mac 的运行应用名称，群内回复全群可见', defaultOn: false, tool: APPS_TOOL },
+  { id: 'plugins', name: '查看 DSH 插件列表', hint: '仅返回已安装插件包的名称、版本及启用状态，不允许管理插件', defaultOn: false, tool: PLUGINS_TOOL },
   { id: 'computer', name: '控制电脑', hint: '截图、录屏、GUI 自动化、进程控制', locked: true, patterns: [/computer|screenshot|screencapture|clipboard|gui|mouse|keyboard/i] },
 ];
 
@@ -23,17 +26,17 @@ const byId = new Map(CAPABILITIES.map((c) => [c.id, c]));
 export function capabilityOf(toolName) {
   const name = String(toolName || '');
   for (const cap of CAPABILITIES) {
-    if (cap.patterns.some((re) => re.test(name))) return cap;
+    if (cap.tool === name || cap.patterns?.some((re) => re.test(name))) return cap;
   }
   return null;
 }
 
-/** 默认值：锁定项恒为 false，其余默认开启。 */
+/** 新增主机清单能力须显式开启。 */
 export function capabilitySettings() {
   const saved = store.getSetting(SETTING, {});
   const values = {};
   for (const cap of CAPABILITIES) {
-    values[cap.id] = cap.locked ? false : saved?.[cap.id] !== false;
+    values[cap.id] = !cap.locked && (typeof saved?.[cap.id] === 'boolean' ? saved[cap.id] : cap.defaultOn !== false);
   }
   return values;
 }

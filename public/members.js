@@ -129,7 +129,7 @@ async function openSingleAccess() {
   try { data = await api('GET', `/api/conversations/${encodeURIComponent(conv.id)}/access`); }
   catch (e) { toast(e.message, 'err'); return; }
   const caps = (S.state.capabilities || []).filter((c) => !c.locked);
-  const globalValues = Object.fromEntries((S.state.capabilities || []).map((c) => [c.id, c.enabled !== false]));
+  const globalValues = data.defaults || {};
   const access = data.access || { mode: 'inherit', values: globalValues };
   let mode = access.mode === 'custom' ? 'custom' : 'inherit';
   const values = { ...globalValues, ...(access.values || {}) };
@@ -142,14 +142,14 @@ async function openSingleAccess() {
       <p class="hint">默认跟随「审批与权限 → 默认能力」；改成自定义后只影响本会话，可以比默认更严，也可以单独放宽。</p>
       <div class="row" style="align-items:center;gap:10px">
         <div class="role-seg" id="singleAccMode">
-          <button type="button" data-mode="inherit">跟随全局</button>
+          <button type="button" data-mode="inherit">跟随默认</button>
           <button type="button" data-mode="custom">自定义</button>
         </div>
         <span class="tag" id="singleAccHint"></span>
       </div>
       <div class="access-table" id="singleAccTable">
         <div class="access-head"><span>能力</span><span>允许</span></div>
-        ${caps.map((c) => `<div class="access-row"><span>${esc(c.name)}</span>${uiSwitch('sacc-' + c.id, c.name, values[c.id] !== false)}</div>`).join('')}
+        ${caps.map((c) => `<div class="access-row"><span>${esc(c.name)}</span>${uiSwitch('sacc-' + c.id, c.name, values[c.id] === true)}</div>`).join('')}
       </div>
     </div>
     <footer><div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="singleAccSave">保存</button></footer></form>`;
@@ -160,14 +160,14 @@ async function openSingleAccess() {
   const paint = () => {
     seg.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     const hint = find('#singleAccHint');
-    if (hint) hint.textContent = mode === 'inherit' ? '当前使用全局设置' : '仅影响本会话';
+    if (hint) hint.textContent = mode === 'inherit' ? '当前使用默认设置' : '仅影响本会话';
     for (const c of caps) {
       const sw = find('#sacc-' + c.id);
       if (!sw) continue;
       // 保持正常亮度：只是不可改，不置灰，方便看清全局开了哪些
       sw.classList.toggle('locked', mode === 'inherit');
       sw.setAttribute('aria-disabled', String(mode === 'inherit'));
-      const on = mode === 'inherit' ? globalValues[c.id] !== false : values[c.id] !== false;
+      const on = (mode === 'inherit' ? globalValues : values)[c.id] === true;
       sw.classList.toggle('on', on);
       sw.setAttribute('aria-checked', String(on));
     }
@@ -195,10 +195,10 @@ async function openSingleAccess() {
   paint();
   find('#singleAccSave').onclick = () => runUI(async () => {
     const payload = { mode, values: {} };
-    for (const c of caps) payload.values[c.id] = values[c.id] !== false;
+    for (const c of caps) payload.values[c.id] = values[c.id] === true;
     await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/access`, payload);
     closeDialogAnimated(dlg);
-    toast(mode === 'custom' ? '本会话已改为自定义权限' : '本会话已跟随全局权限', 'ok');
+    toast(mode === 'custom' ? '本会话已改为自定义权限' : '本会话已跟随默认权限', 'ok');
   }, find('#singleAccSave'));
 }
 
@@ -209,23 +209,25 @@ async function openGroupAccess() {
   try { data = await api('GET', `/api/conversations/${encodeURIComponent(conv.id)}/access`); }
   catch (e) { toast(e.message, 'err'); return; }
   const caps = (S.state.capabilities || []).filter((c) => !c.locked);
-  const defaults = Object.fromEntries((S.state.capabilities || []).map((c) => [c.id, c.enabled !== false]));
   const access = data.access || { member: {}, admin: {} };
-  const customized = Object.hasOwn(data, 'access') && data.access && (Object.hasOwn(data.access, 'member') || Object.hasOwn(data.access, 'admin'));
+  const customized = !!(data.conversation?.access?.member || data.conversation?.access?.admin || data.conversation?.access?.owner);
+  const inventory = caps.filter(c => c.id === 'apps' || c.id === 'plugins');
   const dlg = document.createElement('dialog');
   dlg.id = 'groupAccessPanel';
   dlg.className = 'model-editor compact';
   dlg.innerHTML = `<form><header><h2>本群权限</h2>${uiTool('close','X','关闭')}</header>
     <div class="editor-body">
       <div class="members-group">${uiIcon('ShieldCheck',18)}<strong>${esc(convName(conv))}</strong><span class="hint">仅作用于本群</span></div>
-      <p class="hint">拥有者始终拥有全部权限；下面分别控制「成员」和「管理员」能用哪类工具。未单独设置时跟随「审批与权限 → 默认能力」，保存后本群独立生效（可放宽也可收紧）。</p>
+      <p class="hint">${customized ? '本群已自定义' : '跟随默认能力'}。查询清单不需要执行命令，结果全群可见。显式命令规则仍生效。</p>
       <div class="access-table">
         <div class="access-head"><span>能力</span><span>成员</span><span>管理员</span></div>
-        ${caps.map((c) => `<div class="access-row"><span>${esc(c.name)}${customized ? '' : '<span class="tag">跟随默认</span>'}</span>
-          ${uiSwitch('acc-' + c.id + '-member', c.name + ' 成员', customized ? access.member[c.id] !== false : defaults[c.id] !== false)}
-          ${uiSwitch('acc-' + c.id + '-admin', c.name + ' 管理员', customized ? access.admin[c.id] !== false : defaults[c.id] !== false)}
+        ${caps.map((c) => `<div class="access-row"><span title="${esc(c.hint)}">${esc(c.name)}</span>
+          ${uiSwitch('acc-' + c.id + '-member', c.name + ' 成员', access.member[c.id] === true)}
+          ${uiSwitch('acc-' + c.id + '-admin', c.name + ' 管理员', access.admin[c.id] === true)}
         </div>`).join('')}
       </div>
+      <p class="hint">拥有者仅需单独授权以下清单，其他可配置能力始终开启。</p>
+      <div class="access-table">${inventory.map(c => `<div class="access-row"><span style="grid-column:span 2">${esc(c.name)}</span>${uiSwitch('acc-' + c.id + '-owner', c.name + ' 拥有者', access.owner?.[c.id] === true)}</div>`).join('')}</div>
     </div>
     <footer><button type="button" class="btn ghost sm" id="accReset">恢复跟随默认</button><div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="accSave">保存</button></footer></form>`;
   document.body.append(dlg);
@@ -244,7 +246,8 @@ async function openGroupAccess() {
     toast('已恢复跟随默认能力', 'ok');
   }, find('#accReset'));
   find('#accSave').onclick = () => runUI(async () => {
-    const payload = { member: {}, admin: {} };
+    const payload = { member: {}, admin: {}, owner: {} };
+    for (const c of inventory) payload.owner[c.id] = find(`#acc-${c.id}-owner`).classList.contains('on');
     for (const c of caps) for (const role of ['member', 'admin']) {
       payload[role][c.id] = find(`#acc-${c.id}-${role}`).classList.contains('on');
     }
