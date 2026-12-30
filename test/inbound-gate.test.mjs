@@ -16,8 +16,8 @@ test('配置白名单后只有名单内的人放行', () => {
   assert.deepEqual(inboundDecision('u2', { users: ['u1'] }), { allowed: false, reason: 'not-whitelisted' });
 });
 
-test('公开模式不能覆盖非空白名单（白名单优先）', () => {
-  assert.deepEqual(inboundDecision('u2', { users: ['u1'], publicMode: true }), { allowed: false, reason: 'not-whitelisted' });
+test('公开模式优先于白名单（白名单只用于审批）', () => {
+  assert.deepEqual(inboundDecision('u2', { users: ['u1'], publicMode: true }), { allowed: true, reason: 'public-mode' });
 });
 
 test('缺少发送者 ID 时一律拒绝，公开模式也不例外', () => {

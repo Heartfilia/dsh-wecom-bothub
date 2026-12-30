@@ -215,19 +215,21 @@ export function mergeHardDenyRules(rules = []) {
 
 /**
  * 外部 IM 入站的默认拒绝门控。
- * - 配置了白名单：只有名单内的人能触发 Agent；
- * - 白名单为空：除非机主显式开启「公开模式」，否则拒绝所有外部发送者；
+ * - 开启「公开模式」（所有人）：忽略白名单，任何有 ID 的发送者都能触发（白名单只用于审批）；
+ * - 未开公开模式且配置了白名单：只有名单内的人能触发；
+ * - 未开公开模式且白名单为空：拒绝所有外部发送者；
  * - 连发送者 ID 都拿不到时一律拒绝（无法核验身份）。
  * @returns {{allowed: boolean, reason: 'whitelisted'|'public-mode'|'not-whitelisted'|'no-whitelist'|'no-sender'}}
  */
 export function inboundDecision(userId, { users = [], publicMode = false } = {}) {
   const id = String(userId || '').trim();
   if (!id) return { allowed: false, reason: 'no-sender' };
+  // 「所有人」是机主的显式选择，优先于白名单；白名单此时只用于审批决策。
+  if (publicMode) return { allowed: true, reason: 'public-mode' };
   const list = Array.isArray(users) ? users.filter(Boolean) : [];
   if (list.length) return isAuthorizationUser(id, list)
     ? { allowed: true, reason: 'whitelisted' }
     : { allowed: false, reason: 'not-whitelisted' };
-  if (publicMode) return { allowed: true, reason: 'public-mode' };
   return { allowed: false, reason: 'no-whitelist' };
 }
 
