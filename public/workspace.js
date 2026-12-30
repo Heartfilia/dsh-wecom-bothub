@@ -164,8 +164,9 @@ function renderSettings() {
   if(S.view!=='settings')return;
   const page=$('#settingsPage'), st=S.state;
   const platforms = st.platforms || [];
-  const tabs = [...platforms.map((p) => [`p:${p.id}`, p.name]), ['runtime', '运行设置'], ['logs', '运行日志']];
-  if (!tabs.some(([key]) => key === settingsTab)) settingsTab = platforms[0] ? `p:${platforms[0].id}` : 'runtime';
+  const botTabs = platforms.map(p => [`p:${p.id}`, p.name]);
+  const runtimeTabs = [['runtime', '运行设置'], ['logs', '运行日志']];
+  if (![...botTabs, ...runtimeTabs].some(([key]) => key === settingsTab)) settingsTab = botTabs[0]?.[0] ?? 'runtime';
   const compat = st.compat;
   const compatBanner = compat?.warning ? `<div class="compat-banner">${uiIcon('AlertCircle',16)}<div>
       <strong>当前 DSH ${esc(compat.version || '版本未知')} 不在已验证列表内</strong>
@@ -175,7 +176,10 @@ function renderSettings() {
     </div></div>` : '';
   page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span class="scope-label">v${esc(st.version || '')}</span><span id="connectionState"></span></header>
     ${compatBanner}
-    ${uiTabs(tabs, settingsTab)}
+    <div class="settings-nav">
+      ${botTabs.length ? `<nav aria-label="机器人设置">${uiTabs(botTabs, settingsTab)}</nav>` : ''}
+      <nav aria-label="运行管理">${uiTabs(runtimeTabs, settingsTab)}</nav>
+    </div>
     ${platforms.map((p) => platformPane(p)).join('')}
     <section class="settings-pane" data-panel="runtime">
       <div class="section-line settings-footer"><div><h3>默认自动回复</h3><p class="hint">平台里没有单独设置时，跟随这里。</p></div>${uiSwitch('swGlobal', '默认自动回复', st.autoReply)}</div>
