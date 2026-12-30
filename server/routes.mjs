@@ -255,8 +255,10 @@ export function createRouter({ publicDir }) {
           || (!userId && nickname) || typeof memory !== 'string' || memory.length > 1000) {
           json(res, 400, { error: '请检查成员、昵称和记忆内容' }); return true;
         }
+        const before = store.groupMembers(conv.id);
+        const previousMemory = userId ? before.members.find(m => m.userId === userId)?.memory : before.shared;
         if (!store.saveMember(conv.id, userId, nickname.trim(), memory.trim())) { json(res, 404, { error: '该成员没有在本群发过消息' }); return true; }
-        await getDshEngine()?.refreshMember?.(conv.id, userId);
+        if (previousMemory !== memory.trim()) await getDshEngine()?.refreshMember?.(conv.id, userId);
       }
       json(res, 200, store.groupMembers(conv.id));
       return true;

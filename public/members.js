@@ -56,7 +56,7 @@ async function openMembers(selectedId) {
     const individual = !!person.userId;
     body.innerHTML = `<button type="button" class="btn ghost sm" id="memberBack">${uiIcon('ArrowLeft')}成员列表</button>
       ${individual ? `<div class="member-identity">${uiIcon('UserRound',18)}${esc(person.userId)}</div>
-        <div class="field"><label for="memberAlias">群内昵称</label><input class="input" id="memberAlias" maxlength="32" value="${esc(person.nickname)}" placeholder="未设置"></div>
+        <div class="field"><label for="memberAlias">群内昵称</label><input class="input" id="memberAlias" maxlength="32" value="${esc(person.nickname)}" placeholder="未设置"><span class="hint">仅在工作台显示，不发送给 Agent，也不作为记忆。</span></div>
         <div class="field"><label>群内角色</label><div class="role-seg" data-role="${esc(person.userId)}">
           ${['member','admin','owner'].map((r) => `<button type="button" data-role-pick="${r}" class="${(person.role || 'member') === r ? 'on' : ''}">${r === 'owner' ? '拥有者' : r === 'admin' ? '管理员' : '成员'}</button>`).join('')}
         </div><div class="hint">拥有者每个群只能有一个人；改选后原拥有者自动降为管理员。拥有者拥有全部权限。</div></div>` : ''}
