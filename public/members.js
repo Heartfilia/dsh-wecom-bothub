@@ -21,11 +21,11 @@ async function openMembers(selectedId) {
   let data, selected, busy = false, query = '';
   const dirty = () => selected && (find('#memberMemory').value !== selected.memory || (find('#memberAlias')?.value || '') !== selected.nickname);
   const mayLeave = () => !busy && (!dirty() || confirm('放弃未保存的修改？'));
-  const close = () => { if (mayLeave()) panel.close(); };
+  const close = () => { if (mayLeave()) closeDialogAnimated(panel); };
   find('[data-action="close"]').onclick = close;
-  panel.oncancel = e => { e.preventDefault(); close(); };
   panel.onclose = () => panel.remove();
   panel.showModal();
+  bindDialogDismiss(panel, close);
 
   function list() {
     selected = null;
@@ -188,14 +188,16 @@ async function openSingleAccess() {
       sw.setAttribute('aria-checked', String(on));
     };
   }
-  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = () => dlg.close();
+  const close = () => closeDialogAnimated(dlg);
+  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = close;
   dlg.onclose = () => dlg.remove();
+  bindDialogDismiss(dlg, close);
   paint();
   find('#singleAccSave').onclick = () => runUI(async () => {
     const payload = { mode, values: {} };
     for (const c of caps) payload.values[c.id] = values[c.id] !== false;
     await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/access`, payload);
-    dlg.close();
+    closeDialogAnimated(dlg);
     toast(mode === 'custom' ? '本会话已改为自定义权限' : '本会话已跟随全局权限', 'ok');
   }, find('#singleAccSave'));
 }
@@ -227,8 +229,10 @@ async function openGroupAccess() {
   document.body.append(dlg);
   dlg.showModal();
   const find = (sel) => $(sel, dlg);
-  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = () => dlg.close();
+  const close = () => closeDialogAnimated(dlg);
+  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = close;
   dlg.onclose = () => dlg.remove();
+  bindDialogDismiss(dlg, close);
   dlg.querySelectorAll('[role="switch"]').forEach((sw) => {
     sw.onclick = () => { const on = !sw.classList.contains('on'); sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)); };
   });
@@ -238,7 +242,7 @@ async function openGroupAccess() {
       payload[role][c.id] = find(`#acc-${c.id}-${role}`).classList.contains('on');
     }
     await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/access`, payload);
-    dlg.close();
+    closeDialogAnimated(dlg);
     toast('本群权限已保存', 'ok');
   }, find('#accSave'));
 }

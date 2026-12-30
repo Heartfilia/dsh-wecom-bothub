@@ -475,6 +475,23 @@ if (!new URLSearchParams(location.search).get('theme') && window.matchMedia) {
   });
 }
 
+// 统一关闭动画：先播放退出动画，再真正 close
+function closeDialogAnimated(dlg) {
+  if (!dlg || !dlg.open || dlg.classList.contains('closing')) return;
+  dlg.classList.add('closing');
+  setTimeout(() => { try { if (dlg.open) dlg.close(); } catch { /* 已关闭 */ } }, 160);
+}
+
+// 点击遮罩（对话框左侧空白）关闭；ESC 由各对话框的 oncancel 处理
+function bindDialogDismiss(dlg, close) {
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  dlg.addEventListener('click', (e) => {
+    if (e.target !== dlg) return;
+    const rect = dlg.getBoundingClientRect();
+    if (e.clientX < rect.left) close();
+  });
+}
+
 function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`; el.textContent = msg;
