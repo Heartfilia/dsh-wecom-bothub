@@ -173,6 +173,25 @@
   .pf-chip { font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid var(--pf); color: var(--pf); font-weight: 500; white-space: nowrap; }
 
   .msg .mtext { font-size: 15px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; }
+  .msg.ai .mtext { white-space: normal; overflow-wrap: anywhere; }
+  .ai .mtext :is(p,ul,ol,blockquote,pre,table,hr) { margin: .65em 0; }
+  .ai .mtext :is(h1,h2,h3,h4,h5,h6) { margin: 1em 0 .4em; line-height: 1.45; font-size: 1.05em; font-weight: 650; }
+  .ai .mtext h1 { font-size: 1.3em; }
+  .ai .mtext h2 { font-size: 1.16em; }
+  .ai .mtext :is(ul,ol) { padding-left: 1.65em; }
+  .ai .mtext li + li { margin-top: .2em; }
+  .ai .mtext blockquote { padding-left: .85em; border-left: 3px solid var(--border-strong); color: var(--text-2); }
+  .ai .mtext a { color: var(--brand); text-decoration: underline; text-underline-offset: .18em; }
+  .ai .mtext code { font: .9em/1.6 ui-monospace, monospace; }
+  .ai .mtext :not(pre) > code { background: var(--bg-soft); border-radius: 4px; padding: .12em .32em; }
+  .ai .mtext pre { padding: 12px; background: var(--bg-soft); border-radius: 9px; white-space: pre; overflow-x: auto; }
+  .ai .mtext table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .94em; }
+  .ai .mtext :is(th,td) { border: 1px solid var(--border); padding: .35em .75em; word-break: normal; overflow-wrap: normal; }
+  .ai .mtext th { background: var(--bg-soft); }
+  .ai .mtext hr { border: 0; border-top: 1px solid var(--border); }
+  .ai .mtext > :first-child { margin-top: 0; }
+  .ai .mtext > :last-child { margin-bottom: 0; }
+  .ai .mtext > p:has(+ .cursor) { display: inline; }
   /* 自己的消息：右对齐浅色块 */
   .msg.me { justify-content: flex-end; }
   .msg.me .mbody { flex: 0 1 auto; max-width: 80%; background: var(--me); border-radius: 18px; padding: 10px 16px; }
@@ -430,6 +449,8 @@
 <div id="toasts"></div>
 
 <script src="hub-auth.js"></script>
+<script src="markdown-it.js"></script>
+<script src="markdown.js"></script>
 <script src="models.js"></script>
 <script src="caret.js"></script>
 <script src="workspace.js"></script>
@@ -759,7 +780,7 @@ function renderMsg(m) {
   const tools = (m.meta?.tools || []).map((t) => `<span class="tool">${uiIcon('Settings2',13)} ${esc(t.name)}${t.args ? ` <span title="${esc(t.args)}">${esc(String(t.args).slice(0, 60))}</span>` : ''}${t.ok === true ? '<b class="ok">✓</b>' : t.ok === false ? '<b class="bad">✗</b>' : ''}</span>`).join('');
   const status = m.meta?.status ? `<div class="streamstatus"><span class="spinner"></span>${esc(m.meta.status)}</div>` : '';
   const text = m.images?.length && m.content === '[图片]' ? '' : m.content;
-  const body = text ? esc(text) + (streaming ? '<span class="cursor"></span>' : '') : '';
+  const body = text ? (isAI ? renderAgentMarkdown(text, streaming) : esc(text)) + (streaming ? '<span class="cursor"></span>' : '') : '';
   const quote = m.meta?.quote, images = m.images || [];
   const firstQuoted = Math.max(0, images.length - (quote?.imageCount || 0));
   const gallery = urls => urls.length ? `<div class="imgs">${urls.map(u => `<img loading="lazy" src="${esc(mediaURL(u))}" onclick="showImage(this.src)" alt="聊天图片" />`).join('')}</div>` : '';
@@ -769,7 +790,8 @@ function renderMsg(m) {
   const errTag = m.status === 'unknown' || m.meta?.deliveryUnknown ? '<span class="tag amber">送达未确认</span>' : m.status === 'error' ? '<span class="tag red">失败</span>' : '';
   const label = internal ? `<span class="internal-label">${uiIcon('Lock',12)}内部问答</span>` : '';
   const fill = internal && isAI && text && m.status === 'ok' ? `<button class="fill-manual" data-fill="${m.id}" title="追加到人工回复草稿">${uiIcon('CopyPlus',14)}填入人工回复</button>` : '';
-  const copy = text ? `<button onclick="copyText(this)" data-t="${esc(text)}" title="复制消息" aria-label="复制消息">${uiIcon('Copy',14)}</button>` : '';
+  const copyLabel = isAI ? '复制 Markdown 原文' : '复制消息';
+  const copy = text ? `<button onclick="copyText(this)" data-t="${esc(text)}" title="${copyLabel}" aria-label="${copyLabel}">${uiIcon('Copy',14)}</button>` : '';
   const meta = mine ? `<time>${fmtTime(m.created)}</time>${manual ? '人工 · ' + deliveryStatus(m) : label + errTag}` : '';
   return `<div class="msg ${cls} ${internal ? 'internal' : ''} ${m.status === 'error' ? 'error' : ''}">${avatar}
     <div class="mbody">${mine ? '' : `<div class="mrole">${sender}${platformChip}<time>${fmtTime(m.created)}</time>${label}${errTag}</div>`}${status}${quoted}${gallery(images.slice(0, firstQuoted))}<div class="mtext">${body}</div>${tools ? `<details class="tool-details"><summary>${(m.meta?.tools || []).length} 项工具调用${(m.meta?.tools || []).some((t) => t.ok === false) ? ' · 有失败' : ''}</summary><div class="tools">${tools}</div></details>` : ''}${copy || meta ? `<div class="mact">${copy}${meta}${fill}</div>` : ''}</div></div>`;

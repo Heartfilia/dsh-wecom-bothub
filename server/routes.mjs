@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { store, bus, log, getLogs, getApiToken, webMessage } from './store.mjs';
 import { channel, chunkText } from './channel.mjs';
@@ -734,6 +735,12 @@ export function createRouter({ publicDir }) {
 
     // ---- 静态页面 ----
     if (method === 'GET' && publicDir) {
+      if (p === '/markdown-it.js') {
+        const script = createRequire(import.meta.url).resolve('markdown-it/browser');
+        res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(readFileSync(script));
+        return true;
+      }
       // 同源脚本注入 API 令牌：跨站脚本读不到（无 CORS 头），本页加载后即可调 /api
       if (p === '/hub-auth.js') {
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
