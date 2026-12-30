@@ -88,7 +88,9 @@
 #membersPanel [hidden] { display:none; }
 .members-group, .member-identity, .member-row { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; }
 .members-group { font-size:14px; }
-.members-group strong, .member-row > span:not(.member-avatar) { flex:1; min-width:0; }
+.members-group strong, .member-row > span:not(.member-avatar):not(.tag) { flex:1; min-width:0; }
+/* 角色标签按文字宽度显示，不参与行内伸缩 */
+.member-row .tag { flex: none; white-space: nowrap; }
 .members-group svg, .member-identity svg, .member-row svg, #memberCount { flex:none; }
 #memberCount, .member-row small { font-size:12px; color:var(--muted); }
 #memberBody { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
