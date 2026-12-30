@@ -354,3 +354,9 @@ html[data-theme="dark"] .skill-line:nth-child(even) .model-symbol { background: 
 /* 能力开关 */
 .cap-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; margin-top: 8px; }
 .cap-row .entry-main { flex: 1 1 auto; min-width: 0; }
+
+/* 全局能力总闸 / 被总闸锁住的行 */
+.cap-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cap-head h3 { font-size: 15px; font-weight: 600; }
+.access-row.gated { opacity: .55; }
+.access-row.gated .tag { margin-left: 6px; }

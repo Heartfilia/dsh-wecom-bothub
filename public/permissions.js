@@ -31,7 +31,7 @@ function renderApprovals() {
   page.innerHTML = `<header class="models-heading"><h2>审批与权限</h2><small class="scope-label">${uiIcon('ShieldCheck')}${st.rules.mode==='ask'?'逐条询问':'只读'} · ${totalUsers} 人授权</small></header>
     ${permissions.length ? uiScopes(permissions,'defaultPerm','convPerm',def,c?.permission,'') : ''}
     ${c && permissions.length ? `<div class="effective-permission">${esc(permissionHint(c))}</div>` : ''}
-    ${uiTabs([['inbox','审批记录',st.approvals.pending.length],['users','授权使用者'],['cap','能力'],['rules','命令规则']],approvalTab)}
+    ${uiTabs([['inbox','审批记录',st.approvals.pending.length],['users','授权使用者'],['cap','能力（总闸）'],['rules','命令规则']],approvalTab)}
     <div id="approvalContent"></div>`;
   if(permissions.length)bindScopes('defaultPerm','convPerm','defaultPermission','permission',renderApprovals);
   page.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{approvalTab=b.dataset.tab;renderApprovals();});
@@ -168,7 +168,8 @@ function renderRules() {
 function renderCapabilities() {
   const caps = S.state.capabilities || [];
   $('#approvalContent').innerHTML = `<div class="settings-block">
-    <p class="hint">关闭某一类能力后，机器人调用该类别工具会被直接拒绝，审批也绕不过。「控制电脑」是内置硬限制，始终关闭。</p>
+    <div class="cap-head"><h3>全局能力（总闸）</h3><span class="tag">优先级最高</span></div>
+    <p class="hint">这里是总闸：关掉的类别，任何群聊和私聊都无法使用，即使本群/本会话里打开也不生效。本群权限和本会话权限只能在此基础上收紧。「控制电脑」是内置硬限制，始终关闭。</p>
     ${caps.map((c) => `<div class="cap-row">
       <div class="entry-main"><div class="entry-title">${esc(c.name)}${c.locked ? '<span class="tag">内置限制</span>' : ''}</div>
         <div class="hint">${esc(c.hint)}</div></div>
