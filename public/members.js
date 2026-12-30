@@ -37,9 +37,10 @@ async function openMembers(selectedId) {
     const draw = () => {
       const rows = data.members.map((m, i) => {
         if (!`${m.userId} ${m.nickname}`.toLowerCase().includes(query.toLowerCase().trim())) return '';
+        const roleTag = m.role === 'owner' ? '<span class="tag gold">拥有者</span>' : m.role === 'admin' ? '<span class="tag">管理员</span>' : '';
         return `<button type="button" class="member-row" data-index="${i}"><span class="member-avatar">${esc(initial(m.nickname || m.userId))}</span>
           <span><strong>${esc(m.nickname || m.userId)}</strong><small>${m.nickname ? esc(m.userId) + ' · ' : ''}${fmtDate(m.lastSeen)}</small></span>
-          ${m.memory ? '<small>有记忆</small>' : ''}${uiIcon('ChevronRight')}</button>`;
+          ${roleTag}${m.memory ? '<small>有记忆</small>' : ''}${uiIcon('ChevronRight')}</button>`;
       }).join('');
       find('#memberRows').innerHTML = rows || uiEmpty('Users',query ? '未找到成员' : '暂无已记录的发言人');
     };
@@ -55,7 +56,10 @@ async function openMembers(selectedId) {
     const individual = !!person.userId;
     body.innerHTML = `<button type="button" class="btn ghost sm" id="memberBack">${uiIcon('ArrowLeft')}成员列表</button>
       ${individual ? `<div class="member-identity">${uiIcon('UserRound',18)}${esc(person.userId)}</div>
-        <div class="field"><label for="memberAlias">群内昵称</label><input class="input" id="memberAlias" maxlength="32" value="${esc(person.nickname)}" placeholder="未设置"></div>` : ''}
+        <div class="field"><label for="memberAlias">群内昵称</label><input class="input" id="memberAlias" maxlength="32" value="${esc(person.nickname)}" placeholder="未设置"></div>
+        <div class="field"><label>群内角色</label><div class="role-seg" data-role="${esc(person.userId)}">
+          ${['member','admin','owner'].map((r) => `<button type="button" data-role-pick="${r}" class="${(person.role || 'member') === r ? 'on' : ''}">${r === 'owner' ? '拥有者' : r === 'admin' ? '管理员' : '成员'}</button>`).join('')}
+        </div><div class="hint">拥有者每个群只能有一个人；改选后原拥有者自动降为管理员。拥有者拥有全部权限。</div></div>` : ''}
       <div class="field"><label class="editor-label" for="memberMemory">${individual ? '成员记忆' : '群共享记忆'}<span id="memorySize"></span></label>
         <textarea class="input" id="memberMemory" rows="7" maxlength="1000" placeholder="${individual ? '称呼、设备配置、回答偏好' : '本群约定、共同话题'}">${esc(person.memory)}</textarea>
         <span class="hint">${individual ? '仅供此人在本群提问时使用，回复在群里可见。' : '本群所有成员的回复均可参考。'}</span></div>`;
@@ -65,7 +69,18 @@ async function openMembers(selectedId) {
     function update() {
       find('#memorySize').textContent = `${memory.value.length} / 1000`;
       find('#memoryClear').disabled = busy || !memory.value;
-      find('#memberSave').disabled = busy || !dirty();
+      const roleSeg = find('[data-role]');
+    if (roleSeg) roleSeg.onclick = (e) => {
+      const btn = e.target.closest('[data-role-pick]');
+      if (!btn) return;
+      runUI(async () => {
+        await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/members/${encodeURIComponent(person.userId)}/role`, { role: btn.dataset.rolePick });
+        toast('角色已更新', 'ok');
+        data = await api('GET', apiPath);
+        list();
+      }, btn);
+    };
+    find('#memberSave').disabled = busy || !dirty();
     }
     memory.oninput = update;
     if (individual) find('#memberAlias').oninput = update;
@@ -99,4 +114,47 @@ async function openMembers(selectedId) {
     const person = data.members.find(m => m.userId === selectedId);
     if (person) edit(person);
   } catch (err) { body.textContent = err.message; }
+}
+
+async function openGroupAccess() {
+  const conv = currentConv();
+  if (conv?.type !== 'group' || $('#groupAccessPanel')) return;
+  let data;
+  try { data = await api('GET', `/api/conversations/${encodeURIComponent(conv.id)}/access`); }
+  catch (e) { toast(e.message, 'err'); return; }
+  const caps = (S.state.capabilities || []).filter((c) => !c.locked);
+  const access = data.access || { member: {}, admin: {} };
+  const dlg = document.createElement('dialog');
+  dlg.id = 'groupAccessPanel';
+  dlg.className = 'model-editor';
+  dlg.innerHTML = `<form><header><h2>本群权限</h2>${uiTool('close','X','关闭')}</header>
+    <div class="editor-body">
+      <div class="members-group">${uiIcon('ShieldCheck',18)}<strong>${esc(convName(conv))}</strong><span class="hint">仅作用于本群</span></div>
+      <p class="hint">拥有者始终拥有全部权限；下面分别控制「成员」和「管理员」能用哪类工具。「控制电脑」由内置安全规则锁定。</p>
+      <div class="access-table">
+        <div class="access-head"><span>能力</span><span>成员</span><span>管理员</span></div>
+        ${caps.map((c) => `<div class="access-row"><span>${esc(c.name)}</span>
+          ${uiSwitch('acc-' + c.id + '-member', c.name + ' 成员', access.member[c.id] !== false)}
+          ${uiSwitch('acc-' + c.id + '-admin', c.name + ' 管理员', access.admin[c.id] !== false)}
+        </div>`).join('')}
+      </div>
+    </div>
+    <footer><div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="accSave">保存</button></footer></form>`;
+  document.body.append(dlg);
+  dlg.showModal();
+  const find = (sel) => $(sel, dlg);
+  find('[data-action="close"]').onclick = find('[data-action="cancel"]').onclick = () => dlg.close();
+  dlg.onclose = () => dlg.remove();
+  dlg.querySelectorAll('[role="switch"]').forEach((sw) => {
+    sw.onclick = () => { const on = !sw.classList.contains('on'); sw.classList.toggle('on', on); sw.setAttribute('aria-checked', String(on)); };
+  });
+  find('#accSave').onclick = () => runUI(async () => {
+    const payload = { member: {}, admin: {} };
+    for (const c of caps) for (const role of ['member', 'admin']) {
+      payload[role][c.id] = find(`#acc-${c.id}-${role}`).classList.contains('on');
+    }
+    await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/access`, payload);
+    dlg.close();
+    toast('本群权限已保存', 'ok');
+  }, find('#accSave'));
 }

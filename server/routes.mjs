@@ -19,6 +19,7 @@ import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { readCompat } from './compat.mjs';
 import { capabilityCatalog, saveCapabilities } from './capabilities.mjs';
+import { accessMatrix } from './roles.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -251,6 +252,31 @@ export function createRouter({ publicDir }) {
       }
       json(res, 200, store.groupMembers(conv.id));
       return true;
+    }
+    // 群成员角色：owner 全群唯一，管理员可多人
+    if ((m = p.match(/^\/api\/conversations\/([^/]+)\/members\/([^/]+)\/role$/)) && method === 'POST') {
+      const conv = store.getConversation(m[1]);
+      if (conv?.type !== 'group') { json(res, 404, { error: '群聊不存在' }); return true; }
+      const members = store.setMemberRole(conv.id, decodeURIComponent(m[2]), body.role);
+      if (!members) { json(res, 400, { error: '请检查成员和角色（owner / admin / member）' }); return true; }
+      await getDshEngine()?.refreshMember?.(conv.id, m[2]);
+      json(res, 200, members); return true;
+    }
+    // 本群能力矩阵（成员 / 管理员；拥有者默认全开）
+    if ((m = p.match(/^\/api\/conversations\/([^/]+)\/access$/)) && ['GET','POST'].includes(method)) {
+      const conv = store.getConversation(m[1]);
+      if (!conv) { json(res, 404, { error: '会话不存在' }); return true; }
+      if (method === 'POST') {
+        const clean = { member: {}, admin: {} };
+        for (const role of ['member', 'admin']) {
+          for (const [key, value] of Object.entries(body?.[role] || {})) {
+            if (typeof value === 'boolean') clean[role][key] = value;
+          }
+        }
+        store.setConversationAccess(conv.id, clean);
+        json(res, 200, { ok: true, access: accessMatrix(store.getConversation(conv.id)) }); return true;
+      }
+      json(res, 200, { access: accessMatrix(conv), conversation: conv }); return true;
     }
     if ((m = p.match(/^\/api\/conversations\/([^/]+)\/read$/)) && method === 'POST') {
       if (!Number.isSafeInteger(body.through) || body.through < 1) { json(res, 400, { error: '未指定已读位置' }); return true; }

@@ -21,6 +21,7 @@ import { DirectAgentRoutes } from './direct-agent.mjs';
 import { HARDWARE_TOOL, readLocalHardware } from './local-hardware.mjs';
 import { isDshSkillBlocked, enabledDshSkills } from './dsh-skills.mjs';
 import { capabilityDenial } from './capabilities.mjs';
+import { roleCapabilityDenial } from './roles.mjs';
 import { withQuote } from './message-content.mjs';
 
 let defineTool = null;
@@ -253,6 +254,11 @@ export class DshEngine {
       if (capabilityReason) {
         log('warn', `能力已关闭，拒绝 ${convId}: ${name}`);
         return { kind: 'deny', reason: capabilityReason };
+      }
+      const roleReason = roleCapabilityDenial(store.getConversation(convId), session?.current?.actorId || '', name);
+      if (roleReason) {
+        log('warn', `本群权限拒绝 ${convId}: ${name}`);
+        return { kind: 'deny', reason: roleReason };
       }
       if (name === 'skill' && isDshSkillBlocked(args?.name)) {
         log('warn', `技能未启用，已拒绝 ${convId}: ${args?.name}`);
@@ -734,6 +740,11 @@ export class DshEngine {
     if (capabilityReason) {
       log('warn', `能力已关闭，拒绝 ${convId}: ${toolName}`);
       return { kind: 'deny', reason: capabilityReason };
+    }
+    const roleReason = roleCapabilityDenial(store.getConversation(chat.convId), chat.current?.actorId || '', toolName);
+    if (roleReason) {
+      log('warn', `本群权限拒绝 ${chat.convId}: ${toolName}`);
+      return { kind: 'deny', reason: roleReason };
     }
     if (toolName === 'skill' && isDshSkillBlocked(args?.name)) {
       log('warn', `技能未启用，已拒绝: ${args?.name} → 会话 ${chat.convId}`);

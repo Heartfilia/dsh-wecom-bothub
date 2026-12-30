@@ -44,6 +44,7 @@ db.exec(`
     type TEXT NOT NULL,              -- single | group
     platform TEXT NOT NULL DEFAULT 'wecom',  -- wecom | feishu | dingtalk | weixin
     account TEXT NOT NULL DEFAULT '',        -- 企微机器人账号 id（多机器人时区分来源）
+    access TEXT NOT NULL DEFAULT '{}',       -- 本群角色能力矩阵（JSON）
     chatid TEXT NOT NULL,
     name TEXT DEFAULT '',
     userid TEXT DEFAULT '',
@@ -79,6 +80,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS group_members (
     conv_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL, nickname TEXT NOT NULL DEFAULT '', memory TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'member',  -- owner | admin | member
     first_message INTEGER NOT NULL DEFAULT 0, last_seen INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (conv_id, user_id)
   ) WITHOUT ROWID;
@@ -151,10 +153,13 @@ for (const [col, ddl] of [
   ['context_start', 'INTEGER NOT NULL DEFAULT 0'],
   ['platform', "TEXT NOT NULL DEFAULT 'wecom'"],  // 接入平台
   ['account', "TEXT NOT NULL DEFAULT ''"],         // 企微机器人账号
+  ['access', "TEXT NOT NULL DEFAULT '{}'"],        // 本群权限矩阵
 ]) if (!cols.has(col)) db.exec(`ALTER TABLE conversations ADD COLUMN ${col} ${ddl}`);
 const pcols = new Set(db.prepare('PRAGMA table_info(prompts)').all().map((c) => c.name));
 if (!pcols.has('kind')) db.exec("ALTER TABLE prompts ADD COLUMN kind TEXT NOT NULL DEFAULT 'prompt'");
 if (!pcols.has('enabled')) db.exec("ALTER TABLE prompts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
+const gcols = new Set(db.prepare('PRAGMA table_info(group_members)').all().map((c) => c.name));
+if (!gcols.has('role')) db.exec("ALTER TABLE group_members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'");
 const mcols = new Set(db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name));
 if (!mcols.has('meta')) db.exec("ALTER TABLE messages ADD COLUMN meta TEXT DEFAULT '{}'");
 // 只从逐条记录的发言人回填，不用会话上的首位发言人推断历史身份。
@@ -217,6 +222,7 @@ const rowToConv = (r) => r && ({
   model: r.model || '', promptId: r.prompt_id || '', permission: r.permission || '', remark: r.remark || '',
   skillIds: r.skill_ids ? JSON.parse(r.skill_ids) : null,
   stickerFrequency: r.sticker_frequency,
+  access: r.access ? JSON.parse(r.access) : {},
 });
 export function isMockConversation(id) { return id === 's_mock_user' || id.startsWith('mock_'); }
 const rowToApproval = (r) => r && ({
@@ -296,7 +302,7 @@ export const store = {
     return this.addMessage({ convId, role: 'system', source: 'system', content, meta: { reset: true } });
   },
   groupMembers(convId) {
-    const rows = db.prepare(`SELECT user_id AS userId, nickname, memory, last_seen AS lastSeen
+    const rows = db.prepare(`SELECT user_id AS userId, nickname, memory, role, last_seen AS lastSeen
       FROM group_members WHERE conv_id=? ORDER BY last_seen DESC`).all(convId);
     return { members: rows.filter(m => m.userId), shared: rows.find(m => !m.userId)?.memory || '' };
   },
@@ -304,6 +310,29 @@ export const store = {
     return Object.fromEntries(db.prepare(`SELECT user_id, nickname FROM group_members
       WHERE conv_id=? AND nickname<>''`).all(convId).map(r => [r.user_id, r.nickname]));
   },
+  /** 读取某成员在本群的角色；未记录按 member。 */
+  memberRole(convId, userId) {
+    if (!convId || !userId) return 'member';
+    const row = db.prepare('SELECT role FROM group_members WHERE conv_id=? AND user_id=?').get(convId, userId);
+    return row?.role === 'owner' || row?.role === 'admin' ? row.role : 'member';
+  },
+  /** 设置成员角色；owner 全群唯一，旧的 owner 降为 admin。 */
+  setMemberRole(convId, userId, role) {
+    if (!convId || !userId) return null;
+    if (!['owner', 'admin', 'member'].includes(role)) return null;
+    const exists = db.prepare('SELECT 1 FROM group_members WHERE conv_id=? AND user_id=?').get(convId, userId);
+    if (!exists) return null;
+    if (role === 'owner') db.prepare("UPDATE group_members SET role='admin' WHERE conv_id=? AND role='owner' AND user_id<>?").run(convId, userId);
+    db.prepare('UPDATE group_members SET role=? WHERE conv_id=? AND user_id=?').run(role, convId, userId);
+    bus.emit('members', { convId, names: this.memberNames(convId) });
+    return this.groupMembers(convId);
+  },
+  setConversationAccess(convId, access) {
+    const payload = JSON.stringify(access && typeof access === 'object' ? access : {});
+    db.prepare('UPDATE conversations SET access=? WHERE id=?').run(payload, convId);
+    return this.getConversation(convId);
+  },
+
   saveMember(convId, userId, nickname, memory) {
     // 空 ID 只用于本群的共享记忆。成员只能来自收到过的真实消息。
     if (!userId) db.prepare(`INSERT OR IGNORE INTO group_members(conv_id,user_id) VALUES (?, '')`).run(convId);

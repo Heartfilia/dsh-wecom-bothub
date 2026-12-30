@@ -11,6 +11,7 @@ import { hardDenial, normalizePermission, isAuthorizationUser, inboundDecision, 
 import { identityForCommand } from './public-identity.mjs';
 import { messageText } from './message-content.mjs';
 import { platformSettings } from './platform-settings.mjs';
+import { canApprove } from './roles.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
 
 export function chunkText(text) {
@@ -598,8 +599,9 @@ export function createWecomChannel(account = {}) {
 
   async cmdDecide(frame, convId, pending, outcome, { code, invalid } = {}) {
     const actorId = frame.body?.from?.userid || '';
-    if (!isAuthorizationUser(actorId, platformSettings('wecom').authorizationUsers)) {
-      await this.replyFrame(frame, '⛔ 仅指定使用者可以执行审批，本次决定未生效。');
+    const conv = store.getConversation(convId);
+    if (!canApprove(conv, actorId, platformSettings('wecom').authorizationUsers)) {
+      await this.replyFrame(frame, '⛔ 仅本群拥有者、管理员或白名单使用者可以执行审批，本次决定未生效。');
       return;
     }
     const list = Array.isArray(pending) ? pending : [pending];
