@@ -31,7 +31,8 @@ async function openMembers(selectedId) {
     selected = null;
     footer.hidden = error.hidden = true;
     find('#memberCount').textContent = `${data.members.length} 位发言人`;
-    body.innerHTML = `<button class="member-row shared-row" type="button">${uiIcon('BookOpen',19)}<span>群共享记忆</span><small>${data.shared ? '已设置' : '未设置'}</small>${uiIcon('ChevronRight')}</button>
+    body.innerHTML = `<p class="hint">全群共用对话，回复可能参考其他人的发言和工具结果。昵称和个人备注仅在工作台显示，请勿在群共享记忆中填写敏感信息。</p>
+      <button class="member-row shared-row" type="button">${uiIcon('BookOpen',19)}<span>群共享记忆</span><small>${data.shared ? '已设置' : '未设置'}</small>${uiIcon('ChevronRight')}</button>
       ${uiSearch('memberSearch','搜索昵称或企微 ID',query)}<div id="memberRows"></div>`;
     find('.shared-row').onclick = () => edit({ userId:'', nickname:'', memory:data.shared });
     const draw = () => {
@@ -40,7 +41,7 @@ async function openMembers(selectedId) {
         const roleTag = m.role === 'owner' ? '<span class="tag gold">拥有者</span>' : m.role === 'admin' ? '<span class="tag">管理员</span>' : '';
         return `<button type="button" class="member-row" data-index="${i}"><span class="member-avatar">${esc(initial(m.nickname || m.userId))}</span>
           <span><strong>${esc(m.nickname || m.userId)}</strong><small>${m.nickname ? esc(m.userId) + ' · ' : ''}${fmtDate(m.lastSeen)}</small></span>
-          ${roleTag}${m.memory ? '<small>有记忆</small>' : ''}${uiIcon('ChevronRight')}</button>`;
+          ${roleTag}${m.memory ? '<small>有备注</small>' : ''}${uiIcon('ChevronRight')}</button>`;
       }).join('');
       find('#memberRows').innerHTML = rows || uiEmpty('Users',query ? '未找到成员' : '暂无已记录的发言人');
     };
@@ -60,11 +61,11 @@ async function openMembers(selectedId) {
         <div class="field"><label>群内角色</label><div class="role-seg" data-role="${esc(person.userId)}">
           ${['member','admin','owner'].map((r) => `<button type="button" data-role-pick="${r}" class="${(person.role || 'member') === r ? 'on' : ''}">${r === 'owner' ? '拥有者' : r === 'admin' ? '管理员' : '成员'}</button>`).join('')}
         </div><div class="hint">拥有者每个群只能有一个人；改选后原拥有者自动降为管理员。拥有者拥有全部权限。</div></div>` : ''}
-      <div class="field"><label class="editor-label" for="memberMemory">${individual ? '成员记忆' : '群共享记忆'}<span id="memorySize"></span></label>
-        <textarea class="input" id="memberMemory" rows="7" maxlength="1000" placeholder="${individual ? '称呼、设备配置、回答偏好' : '本群约定、共同话题'}">${esc(person.memory)}</textarea>
-        <span class="hint">${individual ? '仅供此人在本群提问时使用，回复在群里可见。' : '本群所有成员的回复均可参考。'}</span></div>`;
+      <div class="field"><label class="editor-label" for="memberMemory">${individual ? '个人备注' : '群共享记忆'}<span id="memorySize"></span></label>
+        <textarea class="input" id="memberMemory" rows="7" maxlength="1000" placeholder="${individual ? '仅供工作台查看的个人备注' : '本群约定、共同话题'}">${esc(person.memory)}</textarea>
+        <span class="hint">${individual ? '仅保存在工作台，不发送给群聊 Agent。' : '全群共用一个上下文，只有群共享记忆会发送给 Agent。'}</span></div>`;
     footer.hidden = false;
-    footer.innerHTML = `<button type="button" id="memoryClear" class="btn ghost sm">${uiIcon('Trash2')}清空记忆</button><div class="editor-spacer"></div><button class="btn primary" id="memberSave">${uiIcon('Save')}保存</button>`;
+    footer.innerHTML = `<button type="button" id="memoryClear" class="btn ghost sm">${uiIcon('Trash2')}${individual ? '清空备注' : '清空记忆'}</button><div class="editor-spacer"></div><button class="btn primary" id="memberSave">${uiIcon('Save')}保存</button>`;
     const memory = find('#memberMemory');
     function update() {
       find('#memorySize').textContent = `${memory.value.length} / 1000`;

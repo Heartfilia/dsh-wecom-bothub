@@ -61,12 +61,14 @@ export async function ingestIncoming({ platform, convId, type = 'single', chatid
       internal: false,
       onDelta: (content) => throttle.push(content),
     }).finally(() => throttle.cancel());
+    // 与企微一致：确认投递成功后才让本次答复进入可共享历史。
+    await sendText(conv, result.text);
     store.updateMessage(draft.id, {
       status: 'ok',
       content: result.text,
-      meta: { platform, tools: result.tools || [], promptId: result.promptId || '', model: result.model || result.provider?.name || '' },
+      source: `auto:${result.provider.id}`,
+      meta: { platform, directReplyTo: message.id, replyToSender: userId, tools: result.tools || [], promptId: result.promptId || '', model: result.model || result.provider?.name || '' },
     });
-    await sendText(conv, result.text);
   } catch (error) {
     log('error', `${platform} 自动回复失败（${convId}）:`, error.message);
     store.setSetting('diag:lastError', { at: Date.now(), where: platform, message: error.message, stack: String(error.stack || '').slice(0, 2000) });

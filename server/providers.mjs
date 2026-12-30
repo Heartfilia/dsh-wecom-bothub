@@ -253,7 +253,11 @@ export async function autoReply(conv, userText, images = [], { providerId, messa
   if (pid && !providers.some((x) => x.id === pid)) throw new Error('所选直连模型不存在或已停用，请重新选择模型');
   const p = providers.find((x) => x.id === pid) || providers[0];
   const raw = store.getProviderRaw(p.id);
-  const history = store.history(conv.id, Math.max(1, raw.max_history ?? 20), { messageId, internal, actorId });
+  signal?.throwIfAborted();
+  if (!internal && conv.type === 'group' && !store.markDirectInput(conv.id, messageId, actorId)) {
+    throw new Error('当前消息已失效，请重试');
+  }
+  const history = store.history(conv.id, Math.max(1, raw.max_history ?? 20), { messageId, internal });
   if (history.at(-1)?.role !== 'user') {
     if (messageId != null) throw new Error('当前消息已失效，请重试');
     history.push({ role: 'user', content: userText || '请描述这张图片。' });

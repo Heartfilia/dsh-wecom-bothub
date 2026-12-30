@@ -20,16 +20,16 @@ test('昵称只在工作台可见，无记忆时本轮与历史不带成员标�
   assert.equal(store.memberNames(id).a, '备注a');
   assert.equal(store.groupContent(id, 'a', text), text);
   assert.equal(store.groupContent(id, 'a', text, quote), withQuote(text, quote));
-  assert.deepEqual(store.history(id, 10, { actorId: 'a' }), [{ role: 'user', content: withQuote(text, quote) }]);
+  assert.deepEqual(store.history(id, 10, { actorId: 'a' }), []);
 });
 
-test('仅明确填写的本人记忆与群记忆进入本轮，引用作者昵称与记忆不进入', () => {
+test('群聊仅带共享记忆，任何成员的个人记忆都不进入', () => {
   store.saveMember(id, 'a', '备注a', '回答简短');
   store.saveMember(id, 'b', '备注b', '其他人偏好');
   store.saveMember(id, '', '', '共享约定');
   const input = store.groupContent(id, 'a', text, quote);
-  assert.match(input, /回答简短.*共享约定/);
-  assert.doesNotMatch(input, /备注|成员\d|其他人偏好/);
+  assert.match(input, /共享约定/);
+  assert.doesNotMatch(input, /备注|成员\d|回答简短|其他人偏好/);
   assert.ok(input.endsWith(`【记忆结束】\n\n【本轮用户消息】\n${withQuote(text, quote)}`));
   assert.equal(store.groupContent(id, 'a', text, null, false), text);
 });

@@ -345,9 +345,7 @@ export function createWecomChannel(account = {}) {
       if (setting === 'model') return this.cmdModel(frame, convId, arg);
       if (setting === 'prompt') return this.cmdPrompt(frame, convId, arg);
       if (setting === 'permission') return this.cmdPermission(frame, convId, arg);
-      store.resetContext(convId, '会话上下文已重置');
-      await getDshEngine()?.reset(convId);
-      return this.replyFrame(frame, '已开启全新会话，上下文已清空。');
+      return this.replyFrame(frame, '请在工作台「会话设置 → 重置上下文」开启新会话，当前上下文未改变。');
     }
 
     if (signal.aborted) return;
@@ -378,7 +376,7 @@ export function createWecomChannel(account = {}) {
       const result = await this.streamReply(frame, convId, draft, (hooks) => dispatchAutoReply(store.getConversation(convId), t, images, {
         ...hooks, wecom: true, quote, actorId, messageId: incoming.id, signal,
       }), signal, incoming.id);
-      store.updateMessage(draft.id, { status: 'ok', content: result.text, source: `auto:${result.provider.id}`, meta: { replyToSender: actorId, tools: result.tools || [], promptId: result.promptId || '', model: result.model || result.provider?.name || '' } });
+      store.updateMessage(draft.id, { status: 'ok', content: result.text, source: `auto:${result.provider.id}`, meta: { directReplyTo: incoming.id, replyToSender: actorId, tools: result.tools || [], promptId: result.promptId || '', model: result.model || result.provider?.name || '' } });
       log('info', `回复 ${convId} via ${result.provider.id} len=${result.text.length}`);
     } catch (e) {
       if (signal.aborted) {
@@ -492,7 +490,7 @@ export function createWecomChannel(account = {}) {
       '',
       '可用命令：',
       '/status — 查看当前会话的模型、提示词、权限',
-      '/reset — 开启全新会话（清空上下文）',
+      '重置上下文请使用工作台的会话设置。',
       '/model — 列出可用模型；/model 2 切换',
       '/prompt — 列出提示词；/prompt 2 切换',
       '/permission — 列出权限档位；/permission 2 切换',
@@ -561,7 +559,6 @@ export function createWecomChannel(account = {}) {
     const n = parseInt(arg, 10);
     if (n === 0) {
       store.setConversationSettings(convId, { promptId: '' });
-      await getDshEngine()?.reset(convId);
       return this.replyFrame(frame, '✅ 已清除会话提示词（将使用全局默认）。');
     }
     const p = list[n - 1];
