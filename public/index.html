@@ -8,7 +8,7 @@
   (() => {
     const q = new URLSearchParams(location.search);
     const t = q.get('theme');
-    const dark = t ? t === 'dark' : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const dark = t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   })();
@@ -480,7 +480,7 @@ window.addEventListener('message', (event) => {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
 });
-if (!new URLSearchParams(location.search).get('theme') && window.matchMedia) {
+if (!new URLSearchParams(location.search).get('theme')) {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (event) => {
     document.documentElement.dataset.theme = event.matches ? 'dark' : 'light';
     document.documentElement.style.colorScheme = event.matches ? 'dark' : 'light';

@@ -2,6 +2,11 @@
 
 版本号遵循语义化版本；`1.3.0` 之前的改动未单独整理。
 
+## 2.4.1
+
+- 前端兼容范围收敛到 DSH 内置 Chromium（120+）：去掉 `matchMedia`/`ResizeObserver` 等旧浏览器兜底分支，`package.json` 增加 `browserslist`，README 补充说明。
+- 独立运行保留（`npm start` / `npm run mock`），但建议使用 Chrome / Edge。
+
 ## 2.4.0
 
 - 输入框新增自绘光标效果（参考 claude-style）：隐藏原生 caret，用品牌色竖线跟随选区，1.1s 闪烁、随输入平滑移动；输入时输入框有轻微脉冲光晕。

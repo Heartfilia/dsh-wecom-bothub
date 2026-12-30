@@ -4,7 +4,7 @@
  * 关闭动画偏好（prefers-reduced-motion）时直接退回原生光标。
  */
 (function () {
-  const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let activeMeasure = null;
   document.addEventListener('selectionchange', () => activeMeasure?.());
 
@@ -83,7 +83,7 @@
     ta.addEventListener('compositionstart', () => { composing = true; hide(); });
     ta.addEventListener('compositionend', () => { composing = false; measure(); });
     activeMeasure = () => { if (document.activeElement === ta) measure(); };
-    if (window.ResizeObserver) new ResizeObserver(() => { if (document.contains(ta)) measure(); }).observe(ta);
+    new ResizeObserver(() => { if (document.contains(ta)) measure(); }).observe(ta);
     measure();
   }
 
