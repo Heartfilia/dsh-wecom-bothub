@@ -7,7 +7,7 @@
  * 单聊不套用本群矩阵：默认跟随全局能力开关，也可以在该会话里改成自定义。
  */
 import { store } from './store.mjs';
-import { capabilityOf, isCapabilityAllowed } from './capabilities.mjs';
+import { capabilityOf, capabilitySettings } from './capabilities.mjs';
 
 export const ROLE_LABELS = { owner: '拥有者', admin: '管理员', member: '成员' };
 
@@ -28,19 +28,32 @@ export function memberRole(conv, userId) {
   return store.memberRole(conv.id, userId);
 }
 
-/** 角色能力拒绝原因；空串表示放行（仍会继续走全局能力与安全规则）。 */
-export function roleCapabilityDenial(conv, userId, toolName) {
-  if (!conv || conv.type !== 'group') return '';
-  const cap = capabilityOf(toolName);
-  if (!cap || cap.locked) return '';           // 锁定的交给内置安全规则
-  if (!isCapabilityAllowed(toolName)) return ''; // 全局已关，交给全局提示
-  const role = memberRole(conv, userId);
-  if (role === 'owner') return '';
-  const matrix = accessMatrix(conv)[role === 'admin' ? 'admin' : 'member'];
-  if (matrix[cap.id] === false) {
-    return `「${cap.name}」在本群对${ROLE_LABELS[role]}已关闭，本次调用被拒绝。拥有者可在本群「审批与权限」里调整。`;
+/** 某项能力在会话里是否启用：单聊/群聊有单独设置就用它，否则用默认值。 */
+export function conversationCapabilityEnabled(conv, userId, capId) {
+  const globals = capabilitySettings();
+  if (!conv) return globals[capId] !== false;
+  if (conv.type === 'group') {
+    const saved = conv.access || {};
+    const customized = Object.hasOwn(saved, 'member') || Object.hasOwn(saved, 'admin');
+    if (!customized) return globals[capId] !== false;
+    const role = memberRole(conv, userId);
+    if (role === 'owner') return true;
+    return accessMatrix(conv)[role === 'admin' ? 'admin' : 'member'][capId] !== false;
   }
-  return '';
+  const access = singleAccess(conv);
+  return access.mode === 'custom' ? access.values[capId] !== false : globals[capId] !== false;
+}
+
+/**
+ * 统一的能力拒绝原因：空串表示放行（继续走权限档位、命令规则与硬拒绝）。
+ * 优先级：会话单独设置 > 默认能力；拥有者在群里始终全权。
+ */
+export function conversationCapabilityDenial(conv, userId, toolName) {
+  const cap = capabilityOf(toolName);
+  if (!cap || cap.locked) return '';
+  if (conversationCapabilityEnabled(conv, userId, cap.id)) return '';
+  const scope = !conv ? '默认' : conv.type === 'group' ? (memberRole(conv, userId) === 'admin' ? '管理员' : '成员') : '本会话';
+  return `「${cap.name}」在${scope}权限里是关闭的，本次调用被拒绝。可在${conv ? '会话设置 → 本会话权限' : '「审批与权限 → 默认能力」'}里调整。`;
 }
 
 /** 审批决策权：拥有者 / 管理员，或全局白名单。 */

@@ -274,6 +274,11 @@ export function createRouter({ publicDir }) {
       const conv = store.getConversation(m[1]);
       if (!conv) { json(res, 404, { error: '会话不存在' }); return true; }
       const isGroup = conv.type === 'group';
+      if (method === 'POST' && body?.reset === true) {
+        store.setConversationAccess(conv.id, {});
+        json(res, 200, { ok: true, access: isGroup ? accessMatrix(store.getConversation(conv.id)) : singleAccess(store.getConversation(conv.id)) });
+        return true;
+      }
       if (method === 'POST') {
         if (isGroup) {
           const clean = { member: {}, admin: {} };
