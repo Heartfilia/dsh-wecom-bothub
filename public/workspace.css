@@ -348,3 +348,7 @@ html[data-theme="dark"] .skill-line:nth-child(even) .model-symbol { background: 
 .compat-banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 14px; border: 1px solid var(--amber); border-radius: 12px; background: var(--amber-soft); color: var(--text); }
 .compat-banner strong { display: block; font-size: 13.5px; }
 .compat-banner .hint { margin-top: 3px; font-size: 12px; }
+
+/* 能力开关 */
+.cap-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; margin-top: 8px; }
+.cap-row .entry-main { flex: 1 1 auto; min-width: 0; }

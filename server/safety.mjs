@@ -243,7 +243,7 @@ export function shouldSendDenialNotice(convId, intervalMs = 5 * 60_000) {
 }
 
 export function denialText(reason) {
-  if (reason === 'no-whitelist') return '未授权：这个机器人还没有配置使用者白名单，外部消息不会触发 Agent。请机主在 WeBotHub「连接与设置」里添加白名单，或显式开启公开模式。';
+  if (reason === 'no-whitelist') return '未授权：这个机器人还没有配置使用者白名单，外部消息不会触发 Agent。请机主在 WeBotHub「审批与权限 → 授权使用者」里添加白名单，或把对话准入切到「所有人」。';
   if (reason === 'not-whitelisted') return '未授权：你不在这个机器人的使用者白名单内，消息不会触发 Agent。请联系机主在 WeBotHub 中添加。';
   return '未授权：无法核验发送者身份，消息不会触发 Agent。';
 }

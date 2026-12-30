@@ -18,6 +18,7 @@ import { createPlatformQr } from './platforms/qr.mjs';
 import { createTextThrottle } from './stream-throttle.mjs';
 import { enabledDshSkills, saveEnabledDshSkills } from './dsh-skills.mjs';
 import { readCompat } from './compat.mjs';
+import { capabilityCatalog, saveCapabilities } from './capabilities.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -150,6 +151,7 @@ export function createRouter({ publicDir }) {
       wecom: { status: channel.status, text: channel.statusText, configured: accounts.length > 0, accounts: accounts.length, mock: channel.mock },
       platforms: platformStatus(),
       compat: readCompat(),
+      capabilities: capabilityCatalog(),
       autoReply: store.getSetting('autoReply', true),
       botName: store.getSetting('botName', '企微助手'),
       stickerFrequency: store.getSetting('stickerFrequency', 'normal'),
@@ -437,6 +439,10 @@ export function createRouter({ publicDir }) {
       json(res, 200, { favorites: ids }); return true;
     }
     // ---- DSH 宿主技能开关 ----
+    if (p === '/api/capabilities' && method === 'GET') { json(res, 200, capabilityCatalog()); return true; }
+    if (p === '/api/capabilities' && method === 'POST') {
+      json(res, 200, { ok: true, capabilities: saveCapabilities(body || {}) }); return true;
+    }
     if (p === '/api/skills/dsh' && method === 'GET') {
       json(res, 200, { items: (await getDshEngine()?.listDshSkills?.()) || [], enabled: enabledDshSkills() }); return true;
     }

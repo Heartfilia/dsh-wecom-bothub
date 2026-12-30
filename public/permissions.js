@@ -31,12 +31,13 @@ function renderApprovals() {
   page.innerHTML = `<header class="models-heading"><h2>审批与权限</h2><small class="scope-label">${uiIcon('ShieldCheck')}${st.rules.mode==='ask'?'逐条询问':'只读'} · ${totalUsers} 人授权</small></header>
     ${permissions.length ? uiScopes(permissions,'defaultPerm','convPerm',def,c?.permission,'') : ''}
     ${c && permissions.length ? `<div class="effective-permission">${esc(permissionHint(c))}</div>` : ''}
-    ${uiTabs([['inbox','审批记录',st.approvals.pending.length],['users','授权使用者'],['rules','命令规则']],approvalTab)}
+    ${uiTabs([['inbox','审批记录',st.approvals.pending.length],['users','授权使用者'],['cap','能力'],['rules','命令规则']],approvalTab)}
     <div id="approvalContent"></div>`;
   if(permissions.length)bindScopes('defaultPerm','convPerm','defaultPermission','permission',renderApprovals);
   page.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{approvalTab=b.dataset.tab;renderApprovals();});
   if(approvalTab==='inbox')refreshApprovals();
   else if(approvalTab==='users')renderUsers();
+  else if(approvalTab==='cap')renderCapabilities();
   else renderRules();
 }
 
@@ -69,9 +70,14 @@ function renderUsers() {
     return `<div class="settings-block pf-users" data-pf-users="${p.id}">
       <div class="pc-head"><span class="pf" style="--pf:${p.color}"></span><h3>${esc(p.name)}</h3>
         <span class="tag">${users.length} 人</span>${disabled ? `<span class="tag">${esc(p.text || '暂未支持')}</span>` : ''}</div>
+      <div class="section-line"><div><h3>对话准入</h3><p class="hint">${users.length ? '只有白名单内的人能触发机器人' : '白名单为空：当前默认拒绝所有人'}</p></div>
+        <span class="auto-seg" data-admission="${p.id}">
+          <button type="button" data-mode="whitelist" class="${p.settings?.publicMode ? '' : 'on'}"${disabled ? ' disabled' : ''}>仅白名单</button>
+          <button type="button" data-mode="public" class="${p.settings?.publicMode ? 'on' : ''}"${disabled ? ' disabled' : ''}>所有人</button>
+        </span></div>
       <div class="field"><label for="authUsers-${p.id}">${esc(p.name)} 用户 ID</label>
         <textarea class="input" id="authUsers-${p.id}" rows="4" spellcheck="false"${disabled ? ' disabled' : ''} placeholder="每行一个 ID，或以逗号分隔">${esc(users.join('\n'))}</textarea>
-        <div class="hint">群聊按实际发言人授权；名单为空时，该平台所有需审批的操作都会被拒绝。</div></div>
+        <div class="hint">群聊按实际发言人授权。白名单同时用于「对话准入」和审批；选「所有人」= 显式开启公开模式，白名单外的发送者也能对话。</div></div>
       <div class="form-actions"><button class="btn ghost" data-reset="${p.id}"${disabled ? ' disabled' : ''}>还原</button><button class="btn primary" data-save="${p.id}"${disabled ? ' disabled' : ''}>${uiIcon('Save')}保存${esc(p.name)}名单</button></div>
     </div>`;
   }).join('');
@@ -82,6 +88,18 @@ function renderUsers() {
     input.oninput = () => { userDrafts[p.id] = input.value; };
     const reset = $(`[data-reset="${p.id}"]`);
     if (reset) reset.onclick = () => { delete userDrafts[p.id]; renderUsers(); };
+    const seg = $(`[data-admission="${p.id}"]`);
+    if (seg) seg.onclick = (e) => {
+      const btn = e.target.closest('[data-mode]');
+      if (!btn || btn.disabled) return;
+      const publicMode = btn.dataset.mode === 'public';
+      runUI(async () => {
+        await api('POST', `/api/platforms/${p.id}/settings`, { publicMode });
+        toast(publicMode ? '已允许所有人对话' : '已改为仅白名单', 'ok');
+        await loadState();
+        renderApprovals();
+      }, btn);
+    };
     const save = $(`[data-save="${p.id}"]`);
     if (save) save.onclick = () => runUI(async () => {
       const value = input.value;
@@ -144,4 +162,27 @@ function renderRules() {
       } finally {form.inert=false;}
     },$('#saveRules'));
   };
+}
+
+// ---------- 能力开关（决定机器人能调用哪一类工具） ----------
+function renderCapabilities() {
+  const caps = S.state.capabilities || [];
+  $('#approvalContent').innerHTML = `<div class="settings-block">
+    <p class="hint">关闭某一类能力后，机器人调用该类别工具会被直接拒绝，审批也绕不过。「控制电脑」是内置硬限制，始终关闭。</p>
+    ${caps.map((c) => `<div class="cap-row">
+      <div class="entry-main"><div class="entry-title">${esc(c.name)}${c.locked ? '<span class="tag">内置限制</span>' : ''}</div>
+        <div class="hint">${esc(c.hint)}</div></div>
+      ${uiSwitch('cap-' + c.id, c.name, c.enabled, c.locked)}
+    </div>`).join('')}
+  </div>`;
+  for (const c of caps) {
+    const sw = $('#cap-' + c.id);
+    if (!sw || c.locked) continue;
+    sw.onclick = () => runUI(async () => {
+      await api('POST', '/api/capabilities', { [c.id]: !c.enabled });
+      toast(`${c.name}已${c.enabled ? '关闭' : '开启'}`, 'ok');
+      await loadState();
+      renderApprovals();
+    }, sw);
+  }
 }

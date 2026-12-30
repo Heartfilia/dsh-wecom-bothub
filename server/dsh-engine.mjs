@@ -20,6 +20,7 @@ import { OPEN_WEB_TOOLS, isOpenNetworkOperation } from './network-permissions.mj
 import { DirectAgentRoutes } from './direct-agent.mjs';
 import { HARDWARE_TOOL, readLocalHardware } from './local-hardware.mjs';
 import { isDshSkillBlocked, enabledDshSkills } from './dsh-skills.mjs';
+import { capabilityDenial } from './capabilities.mjs';
 import { withQuote } from './message-content.mjs';
 
 let defineTool = null;
@@ -247,6 +248,11 @@ export class DshEngine {
       if (reason) {
         log('warn', `硬拒绝 ${convId}: ${reason}`);
         return { kind: 'deny', reason: `${reason}。此操作不可通过审批放行，也不能切换权限档位绕过。` };
+      }
+      const capabilityReason = capabilityDenial(name);
+      if (capabilityReason) {
+        log('warn', `能力已关闭，拒绝 ${convId}: ${name}`);
+        return { kind: 'deny', reason: capabilityReason };
       }
       if (name === 'skill' && isDshSkillBlocked(args?.name)) {
         log('warn', `技能未启用，已拒绝 ${convId}: ${args?.name}`);
@@ -724,6 +730,11 @@ export class DshEngine {
     const toolName = request.toolName || 'unknown';
     const tc = request.callId ? chat.toolCalls.get(request.callId) : null;
     const args = tc?.args ?? {};
+    const capabilityReason = capabilityDenial(toolName);
+    if (capabilityReason) {
+      log('warn', `能力已关闭，拒绝 ${convId}: ${toolName}`);
+      return { kind: 'deny', reason: capabilityReason };
+    }
     if (toolName === 'skill' && isDshSkillBlocked(args?.name)) {
       log('warn', `技能未启用，已拒绝: ${args?.name} → 会话 ${chat.convId}`);
       return { kind: 'deny', reason: `技能「${args?.name}」没有在企微技能管理里启用，本次调用已拒绝。` };
