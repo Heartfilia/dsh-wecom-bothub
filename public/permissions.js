@@ -4,6 +4,74 @@ function approvalOutcome(a) {
   return a.decidedBy === 'timeout' ? 'timeout' : a.status;
 }
 
+const localApprovalPage = ['127.0.0.1','localhost','[::1]'].includes(location.hostname) && location.pathname.startsWith('/wecom/');
+const hostDecisions = new Map();
+let hostClock;
+
+function hostApprovalDetails(a) {
+  const conv = S.state.conversations.find(c => c.id === a.convId);
+  const canDecide = localApprovalPage && a.localDecision === true;
+  let controls = '';
+  if (a.status === 'pending') {
+    controls = `<div class="host-actions" data-host-request="${esc(a.id)}" data-expires="${esc(a.expiresAt)}">
+      <span class="host-clock" role="timer"></span>
+      ${canDecide ? `<button type="button" class="btn" data-outcome="rejected" disabled>拒绝</button>
+        <button type="button" class="btn primary" data-outcome="allowed-once" disabled>仅批准这一次</button>` : ''}
+    </div><p class="hint">${canDecide ? '批准时请核对系统提示中的请求编号，再使用 Touch ID 或 Mac 登录密码确认。' : '请在本机 Mac 的 DSH 工作台处理。'}群内回复不能代批，超时不执行。</p>`;
+    // Initial paint occurs after the timeline or approval list has inserted the card.
+    queueMicrotask(updateHostClocks);
+  }
+  return `<div class="host-detail">
+    <strong>DSH 本机授权 #${esc(a.id.slice(-8))} · ${esc(conv ? convName(conv) : a.convId)}</strong>
+    <p>原因：${esc(a.reason || '未说明')}</p><pre dir="ltr">${esc(a.args || '无参数')}</pre>
+    ${controls}</div>`;
+}
+
+function updateHostClocks() {
+  clearTimeout(hostClock);
+  let ticking = false;
+  for (const box of document.querySelectorAll('[data-host-request]')) {
+    const seconds = Math.ceil((Number(box.dataset.expires) - Date.now()) / 1000);
+    const active = Number.isFinite(seconds) && seconds > 0;
+    const busy = hostDecisions.get(box.dataset.hostRequest);
+    const progress = busy === 'allowed-once' ? '等待本机确认 · ' : busy ? '正在拒绝 · ' : '';
+    const label = active ? `${progress}剩余 ${seconds} 秒` : '已超时';
+    const clock = box.querySelector('.host-clock');
+    if (clock.textContent !== label) clock.textContent = label;
+    if (!active) {
+      const detail = box.closest('.host-detail');
+      detail.querySelector('pre').textContent = '审批已过期，参数已隐藏';
+      detail.querySelector('p').textContent = '此次请求已失效';
+    }
+    for (const button of box.querySelectorAll('button')) button.disabled = !active || !!busy;
+    ticking ||= active;
+  }
+  if (ticking) hostClock = setTimeout(updateHostClocks, 500);
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-host-request] button[data-outcome]');
+  if (!button || !event.isTrusted || !localApprovalPage || button.disabled) return;
+  const id = button.closest('[data-host-request]').dataset.hostRequest;
+  const outcome = button.dataset.outcome;
+  if (hostDecisions.has(id) || !['allowed-once','rejected'].includes(outcome)) return;
+  const request = S.state.approvals.pending.find(a => a.host === true && a.localDecision === true && a.id === id && a.status === 'pending');
+  if (!request || !(request.expiresAt > Date.now())) { updateHostClocks(); toast('审批已处理或已过期', 'err'); return; }
+  hostDecisions.set(id, outcome);
+  updateHostClocks();
+  try {
+    const result = await api('POST', `/api/approvals/${encodeURIComponent(id)}/decide`, { outcome });
+    if (result.approval?.id === id) receiveEvent('approval', result.approval);
+    const status = result.approval ? approvalOutcome(result.approval) : null;
+    toast(approvalStatus[status] || '已提交审批决定', 'ok');
+  } catch (error) {
+    toast(error.message, 'err');
+  } finally {
+    hostDecisions.delete(id);
+    updateHostClocks();
+  }
+});
+
 function updatePermission(convId, current) {
   if (!S.state) return;
   const permissions = S.state.permissions ||= [];
@@ -50,12 +118,12 @@ function refreshApprovals() {
     const conv=S.state.conversations.find(c=>c.id===a.convId), waiting=a.status==='pending';
     const status=approvalOutcome(a);
     const symbol=waiting?'Clock3':a.status==='allowed-once'?'CheckCircle2':a.status==='rejected'?'XCircle':'History';
-    return `<details class="approval-record" ${waiting?'open':''}><summary>${uiIcon(symbol,17)}<strong>${esc(a.toolName)}</strong>
+    return `<details class="approval-record" ${waiting?'open':''}><summary>${uiIcon(symbol,17)}<strong>${a.host === true ? '本机授权 · ' : ''}${esc(a.toolName)}</strong>
       <span class="record-conv">${esc(conv?convName(conv):a.convId)}</span><span class="tag" style="color:${platformColor(conv?.platform)}">${esc(platformName(conv?.platform))}</span><span class="tag ${waiting || status==='timeout'?'amber':status==='allowed-once'?'green':status==='rejected'?'red':''}">${esc(approvalStatus[status]||status)}</span><time>${fmtDate(a.decidedAt||a.created)}</time>${uiIcon('ChevronDown',14)}</summary>
-      <div class="record-details"><pre>${esc(a.args || '无参数')}</pre>${a.reason?`<p>${esc(a.reason)}</p>`:''}${a.decidedBy && status!=='timeout'?`<p>处理人：${esc(a.decidedBy)}</p>`:''}</div></details>`;
+      <div class="record-details">${a.host === true ? hostApprovalDetails(a) : `<pre>${esc(a.args || '无参数')}</pre>${a.reason?`<p>${esc(a.reason)}</p>`:''}`}${a.decidedBy && status!=='timeout'?`<p>处理人：${esc(a.decidedBy)}</p>`:''}</div></details>`;
   };
   const history=recent.filter(a=>a.status!=='pending'&&(historyFilter==='all'||approvalOutcome(a)===historyFilter));
-  $('#approvalContent').innerHTML=`<div class="section-line"><h3>待审批</h3><span class="hint">仅限各平台的授权使用者审批</span></div>
+  $('#approvalContent').innerHTML=`<div class="section-line"><h3>待审批</h3><span class="hint">本机授权在此处理，普通审批请在会话所属平台处理。</span></div>
     ${pending.map(row).join('')||uiEmpty('CheckCircle2','暂无待审批请求')}
     <div class="section-line"><h3>历史记录</h3><select class="select compact-select" aria-label="筛选审批状态" id="historyFilter">${Object.entries({all:'全部状态',...approvalStatus}).filter(([key])=>key!=='pending').map(([key,v])=>`<option value="${key}" ${historyFilter===key?'selected':''}>${v}</option>`).join('')}</select></div>
     ${history.map(row).join('')||uiEmpty('History','暂无对应记录')}`;

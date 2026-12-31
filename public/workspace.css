@@ -224,6 +224,11 @@
 .approval-record time,.approval-record .tag { flex:none; font-size:12px; }
 .record-details { padding:0 10px 14px 36px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
 .record-details pre { font:12px/1.7 var(--mono); white-space:pre-wrap; margin-block:6px; }
+.host-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; margin-top:8px; color:var(--text); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.host-detail pre { margin:0; padding:10px 12px; font:12px/1.65 var(--mono); background:var(--bg); border:1px solid var(--border); border-radius:8px; white-space:pre-wrap; max-height:30vh; overflow:auto; }
+.host-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:3px; }
+.host-clock { margin-right:auto; font-weight:600; font-variant-numeric:tabular-nums; }
+.host-actions button:disabled { opacity:.55; cursor:default; }
 .rule-options { display:flex; align-items:center; gap:28px; padding-block:20px; flex-wrap:wrap; }
 .rule-modes { min-height:41px; gap:20px; }
 .rule-modes label { cursor:pointer; font-size:14px; }

@@ -805,6 +805,9 @@ function renderApprovalCard(a) {
   const pending = a.status === 'pending';
   const status = approvalOutcome(a);
   const badge = `<span class="tag ${pending || status === 'timeout' ? 'amber' : status === 'allowed-once' ? 'green' : 'red'}">${esc(approvalStatus[status] || status)}</span>`;
+  if (a.host === true) return `<div class="appr ${pending ? '' : 'decided'}"><div class="bd">
+    <div class="t">${uiIcon('ShieldCheck',17)}<span class="code">${esc(a.toolName)}</span> ${badge}<time class="hint">${fmtTime(a.created)}</time></div>
+    ${hostApprovalDetails(a)}${a.decidedBy && status !== 'timeout' ? `<div class="r">处理人：${esc(a.decidedBy)}</div>` : ''}</div></div>`;
   return `<div class="appr ${pending ? '' : 'decided'}"><div class="ic">${uiIcon(pending ? 'Clock3' : a.status === 'allowed-once' ? 'CheckCircle2' : 'XCircle',18)}</div>
     <div class="bd"><div class="t">Agent 请求执行 <span class="code">${esc(a.toolName)}</span> ${badge}</div><div class="a">${esc(a.args)}</div>${a.reason ? `<div class="r">原因：${esc(a.reason)}</div>` : ''}<div class="r">${fmtTime(a.created)}${a.decidedBy && status !== 'timeout' ? ` · ${esc(a.decidedBy)}` : ''}</div></div>
     <div class="acts">${pending ? '<span class="hint">请由本群拥有者、管理员或白名单使用者在企微审批</span>' : ''}</div></div>`;
@@ -985,6 +988,7 @@ function receiveEvent(ev, d) {
         approvals.recent = approvals.recent.filter(a => a.id !== d.id);
         if (d.status === 'pending') approvals.pending.push(d); else approvals.recent.unshift(d);
         renderNav(); refreshApprovals();
+        if (d.host === true && d.localDecision !== false && d.status === 'pending' && localApprovalPage && !(S.view === 'chat' && d.convId === S.convId) && !(S.view === 'approvals' && approvalTab === 'inbox')) toast('有新的 DSH 本机授权请求，请前往「审批与权限」查看');
       }
       else if (ev === 'status') {
         const prevAuto = S.state.autoReply;

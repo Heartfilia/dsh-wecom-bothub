@@ -458,7 +458,7 @@ export function createWecomChannel(account = {}) {
           else if (s.kind === 'started') statusLine = '';
           else if (s.kind === 'host-approval') {
             hostWaiting = true;
-            statusLine = `等待 DSH 本机授权：${s.name}（最多 ${s.seconds} 秒，未批准则跳过）`;
+            statusLine = `等待 DSH 本机授权：${s.name}（最多 ${s.seconds} 秒，未批准则跳过）${s.workbench ? '，请在 WeBotHub → 审批与权限中处理' : ''}`;
           } else if (s.kind === 'host-approval-done') {
             hostWaiting = false;
             hostExpired = s.expired;

@@ -25,6 +25,7 @@ import { conversationCapabilityDenial, memberRole, isOwnerTurn } from './roles.m
 import { platformSettings } from './platform-settings.mjs';
 import { withQuote } from './message-content.mjs';
 import { contextUpdates } from './group-policy.mjs';
+import { HostApprovals } from './host-approval.mjs';
 
 let defineTool = null;
 let setSandboxMode = null;
@@ -170,6 +171,7 @@ export class DshEngine {
     this.byAgent = new Map();    // Agent -> chat
     this.pending = new Map();    // sessionId -> collector
     this.approvals = new Map();  // approvalId -> { resolve, chat }
+    this.hostApprovals = new HostApprovals();
     this.modelsCache = null;
     this.onApprovalAsked = null; // (approval) => Promise<void>  由通道层设置，用于 IM 通知
     this.disposers = [];
@@ -258,6 +260,8 @@ export class DshEngine {
         if (turn.hostApprovalExpired && args?.sandbox_permissions) {
           return { kind: 'deny', reason: '本轮 DSH 授权已超时，请停止重试提权并根据已有结果回答。' };
         }
+        // Keep the exact parsed arguments for this turn, including nested tool calls.
+        if (exec.callId) session.toolCalls.set(exec.callId, { name, args: JSON.stringify(args ?? {}) });
         // Only skip Hub policy. Keep the host's own sandbox and native approvals intact.
         const decision = await next();
         if (this.chats.get(key) !== session || session.current !== turn || !isOwnerTurn(store.getConversation(convId), turn)) {
@@ -338,7 +342,7 @@ export class DshEngine {
   }
 
   status() {
-    return { available: this.available, sessions: this.chats.size, pendingApprovals: this.approvals.size };
+    return { available: this.available, sessions: this.chats.size, pendingApprovals: this.approvals.size + this.hostApprovals.pending.size };
   }
 
   // ---------- 模型 ----------
@@ -818,7 +822,7 @@ export class DshEngine {
     const turn = chat.current;
     const signal = AbortSignal.any([request.signal, turn?.signal].filter(Boolean));
     if (signal.aborted) return 'cancelled';
-    log('info', `收到审批请求: ${request.toolName || 'unknown'}${request.reason ? ` (${request.reason})` : ''} → 会话 ${chat.convId}`);
+    log('info', `收到审批请求: ${request.toolName || 'unknown'} → 会话 ${chat.convId}`);
     const toolName = request.toolName || 'unknown';
     const convForAccess = store.getConversation(chat.convId);
     if (!convForAccess) return 'rejected';
@@ -831,10 +835,18 @@ export class DshEngine {
       const remaining = turn.hostApprovalDeadline - Date.now();
       if (remaining <= 0) { turn.hostApprovalExpired = true; return 'rejected'; }
       turn.hostApprovalCount = (turn.hostApprovalCount || 0) + 1;
-      turn.status?.({ kind: 'host-approval', name: toolName, seconds: Math.ceil(remaining / 1000) });
+      const call = request.callId && chat.toolCalls?.get(request.callId);
+      const local = !!(process.platform === 'darwin' && this.hostApprovals && call && call.name === toolName && call.args != null);
+      turn.status?.({ kind: 'host-approval', name: toolName, seconds: Math.ceil(remaining / 1000), workbench: local });
       try {
-        const outcome = await withTimeout(Promise.resolve().then(next), remaining, 'DSH 本机审批超时', signal);
-        if (turn.hostApprovalExpired || Date.now() >= turn.hostApprovalDeadline || signal.aborted || chat.current !== turn || !isOwnerTurn(store.getConversation(chat.convId), turn)) return 'rejected';
+        const trace = turn.tools?.find(t => t.callId === request.callId);
+        if (trace && local) trace.args = 'DSH 本机授权';
+        if (!local && process.platform === 'darwin' && this.hostApprovals) return 'rejected';
+        const outcome = local
+          ? await this.hostApprovals.wait(chat, turn, request, signal, typeof call.args === 'string' ? call.args : JSON.stringify(call.args))
+          : await withTimeout(Promise.resolve().then(next), remaining, 'DSH 本机审批超时', signal);
+        if (signal.aborted) return 'cancelled';
+        if (turn.hostApprovalExpired || Date.now() >= turn.hostApprovalDeadline || chat.current !== turn || !isOwnerTurn(store.getConversation(chat.convId), turn)) return 'rejected';
         return outcome;
       } catch (error) {
         if (signal.aborted) return 'cancelled';
@@ -1015,6 +1027,7 @@ export class DshEngine {
   }
 
   dispose() {
+    this.hostApprovals?.dispose();
     for (const d of this.disposers) { try { d?.(); } catch { /* ignore */ } }
     this.disposers = [];
     for (const [, p] of this.approvals) p.resolve('cancelled', 'dispose');

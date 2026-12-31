@@ -22,6 +22,7 @@ import { readCompat } from './compat.mjs';
 import { capabilityCatalog, capabilitySettings, saveCapabilities } from './capabilities.mjs';
 import { readFileSync } from 'node:fs';
 import { accessMatrix, singleAccess } from './roles.mjs';
+import { localWorkbench } from './host-approval.mjs';
 import { listAccounts, publicAccounts, upsertByBotId, removeAccount, renameAccount } from './wecom-accounts.mjs';
 import { connectAccount, disconnectAccount, connectAccounts, listChannelStates } from './channel.mjs';
 import { sendText as sendOutboundText, sendImage as sendOutboundImage } from './outbound.mjs';
@@ -120,6 +121,8 @@ async function deliverManual(conv, msg) {
 export function createRouter({ publicDir }) {
   // ---------- SSE ----------
   const sseClients = new Set();
+  const localClients = new WeakSet();
+  const approvalView = (a, local) => getDshEngine()?.hostApprovals?.view(a, local) ?? a;
   // 扫码接入的一次性二维码会话（短生命周期，只在内存里）
   const wecomQr = createWecomQr();
   const platformQr = createPlatformQr();
@@ -129,7 +132,9 @@ export function createRouter({ publicDir }) {
     conversation: c => push('conversation', c),
     members: data => push('members', data),
     log: l => push('log', l),
-    approval: a => push('approval', a),
+    approval: a => {
+      for (const c of sseClients) c.write(`event: approval\ndata: ${JSON.stringify(approvalView(a, localClients.has(c)))}\n\n`);
+    },
     prompts: () => push('prompts', store.listPrompts()),
     providers: () => push('providers', store.listProviders()),
     skills: async () => push('skills', { items: await listSkillsWithStatus(), defaults: defaultSkillIds() }),
@@ -173,7 +178,7 @@ export function createRouter({ publicDir }) {
     };
   }
 
-  async function statePayload() {
+  async function statePayload(local = false) {
     const dsh = getDshEngine();
     return {
       ...statusPayload(),
@@ -184,7 +189,7 @@ export function createRouter({ publicDir }) {
       prompts: store.listPrompts(),
       skills: await listSkillsWithStatus(),
       permissionCatalog: dsh?.permissionCatalog?.() || { options: [], defaultPreset: '' },
-      approvals: { pending: store.pendingApprovals(), recent: store.listApprovals(null, 50) },
+      approvals: { pending: store.pendingApprovals().map(a => approvalView(a, local)), recent: store.listApprovals(null, 50) },
       defaults: {
         model: store.getSetting('defaultModel', 'dsh'),
         prompt: store.getSetting('defaultPrompt', ''),
@@ -216,8 +221,9 @@ export function createRouter({ publicDir }) {
     const query = new URL(req.url, 'http://x').searchParams;
     let m;
 
-    if (p === '/api/events' && method === 'GET') { sse(res); return true; }
-    if (p === '/api/state' && method === 'GET') { json(res, 200, await statePayload()); return true; }
+    const local = localWorkbench(req);
+    if (p === '/api/events' && method === 'GET') { if (local) localClients.add(res); sse(res); return true; }
+    if (p === '/api/state' && method === 'GET') { json(res, 200, await statePayload(local)); return true; }
     if (p === '/api/conversations' && method === 'GET') { json(res, 200, store.listConversations()); return true; }
     if (p === '/api/clipboard/gif' && method === 'POST') {
       try {
@@ -243,7 +249,7 @@ export function createRouter({ publicDir }) {
       const page = store.messagePage(m[1], before, limit);
       const since = page.hasMore ? page.messages[0].created : 0;
       const until = query.has('before') ? store.getMessage(before)?.created ?? Date.now() : Date.now();
-      json(res, 200, { ...page, names: store.memberNames(m[1]), conversation: store.getConversation(m[1]), approvals: store.conversationApprovals(m[1], since, until) });
+      json(res, 200, { ...page, names: store.memberNames(m[1]), conversation: store.getConversation(m[1]), approvals: store.conversationApprovals(m[1], since, until).map(a => approvalView(a, local)) });
       return true;
     }
     if ((m = p.match(/^\/api\/conversations\/([^/]+)\/members$/)) && ['GET','PUT'].includes(method)) {
@@ -440,11 +446,19 @@ export function createRouter({ publicDir }) {
     }
 
     // ---- 审批 ----
-    if (p === '/api/approvals' && method === 'GET') { json(res, 200, { pending: store.pendingApprovals(body.convId || ''), recent: store.listApprovals(null, 100) }); return true; }
+    if (p === '/api/approvals' && method === 'GET') { json(res, 200, { pending: store.pendingApprovals().filter(a => !body?.convId || body.convId === a.convId).map(a => approvalView(a, local)), recent: store.listApprovals(null, 100) }); return true; }
     if ((m = p.match(/^\/api\/approvals\/([^/]+)\/decide$/)) && method === 'POST') {
       const a = store.getApproval(m[1]);
       if (!a) { json(res, 404, { error: '审批不存在' }); return true; }
       if (a.status !== 'pending') { json(res, 409, { error: '该审批已处理', approval: a }); return true; }
+      if (a.host) {
+        if (!localWorkbench(req, true)) { json(res, 403, { error: '仅可在本机 DSH 工作台处理。' }); return true; }
+        if (!['allowed-once', 'rejected'].includes(body?.outcome)) { json(res, 400, { error: '审批选项无效' }); return true; }
+        const ok = await getDshEngine()?.hostApprovals?.decide(a.id, body.outcome);
+        const approval = store.getApproval(a.id);
+        if (!ok) { json(res, 409, { error: approval?.decidedBy === '本机验证未通过' ? '本机验证失败或已取消，本次未授权。若没有弹出验证，请检查 Mac 的 Swift 命令行工具。' : '请求已失效、正在验证或已处理。', approval }); return true; }
+        json(res, 200, { ok: true, approval }); return true;
+      }
       json(res, 403, { error: '工作台仅用于查看审批；请由白名单使用者在企微中回复批准或拒绝' }); return true;
     }
 

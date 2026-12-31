@@ -145,6 +145,9 @@ db.exec(`
 restrictDatabaseFiles();
 
 // ---------- 增量迁移（旧库补列） ----------
+if (!db.prepare('PRAGMA table_info(approvals)').all().some(c => c.name === 'host_expires')) {
+  db.exec('ALTER TABLE approvals ADD COLUMN host_expires INTEGER NOT NULL DEFAULT 0');
+}
 const cols = new Set(db.prepare('PRAGMA table_info(conversations)').all().map((c) => c.name));
 for (const [col, ddl] of [
   ['model', "TEXT DEFAULT ''"],        // '' 跟随默认 | 'dsh' | 'dsh:<provider>/<model>' | 'p:<providerId>'
@@ -230,6 +233,7 @@ const rowToConv = (r) => r && ({
 });
 export function isMockConversation(id) { return id === 's_mock_user' || id.startsWith('mock_'); }
 const rowToApproval = (r) => r && ({
+  ...(r.host_expires ? { host: true, expiresAt: r.host_expires } : {}),
   id: r.id, convId: r.conv_id, sessionId: r.session_id, toolName: r.tool_name, reason: r.reason || '',
   args: r.args || '', status: r.status, decidedBy: r.decided_by || '', created: r.created, decidedAt: r.decided_at,
 });
@@ -526,10 +530,10 @@ export const store = {
   },
 
   // ---------- 审批 ----------
-  createApproval({ id, convId, sessionId = '', toolName, reason = '', args = '' }) {
+  createApproval({ id, convId, sessionId = '', toolName, reason = '', args = '', expiresAt = 0 }) {
     const t = now();
-    db.prepare(`INSERT INTO approvals (id,conv_id,session_id,tool_name,reason,args,status,created) VALUES (?,?,?,?,?,?, 'pending',?)`)
-      .run(id, convId, sessionId, toolName, reason || '', typeof args === 'string' ? args : JSON.stringify(args), t);
+    db.prepare(`INSERT INTO approvals (id,conv_id,session_id,tool_name,reason,args,status,created,host_expires) VALUES (?,?,?,?,?,?, 'pending',?,?)`)
+      .run(id, convId, sessionId, toolName, reason || '', typeof args === 'string' ? args : JSON.stringify(args), t, expiresAt);
     const a = this.getApproval(id);
     bus.emit('approval', a);
     return a;
@@ -548,7 +552,7 @@ export const store = {
     return rows.map(rowToApproval);
   },
   pendingApprovals(convId) {
-    if (convId) return db.prepare("SELECT * FROM approvals WHERE conv_id=? AND status='pending' ORDER BY created").all(convId).map(rowToApproval);
+    if (convId) return db.prepare("SELECT * FROM approvals WHERE conv_id=? AND status='pending' AND host_expires=0 ORDER BY created").all(convId).map(rowToApproval);
     return db.prepare("SELECT * FROM approvals WHERE status='pending' ORDER BY created").all().map(rowToApproval);
   },
   conversationApprovals(convId, since, before) {
