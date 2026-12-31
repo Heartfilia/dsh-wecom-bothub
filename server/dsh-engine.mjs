@@ -37,6 +37,7 @@ try { dshWebTools = await import('@deepseek-ai/dsh-tool-web'); } catch { /* 旧�
 
 /** 整轮回复的超时兜底：模型侧卡死时，避免消息永远停在“思考中” */
 const REPLY_TIMEOUT_MS = 480_000;
+const HOST_APPROVAL_MS = 20_000;
 
 /** 供兼容性自检：宿主提供的 API 是否都拿到了。 */
 export function hostApiProbe() {
@@ -253,6 +254,9 @@ export class DshEngine {
       if (turn.ownerAtStart || memberRole(convForAccess, turn.actorId) === 'owner') {
         if (!isOwnerTurn(convForAccess, turn) || exec.agent !== session.agent) {
           return { kind: 'deny', reason: '拥有者身份已变更或无法验证，请本人重新发起。' };
+        }
+        if (turn.hostApprovalExpired && args?.sandbox_permissions) {
+          return { kind: 'deny', reason: '本轮 DSH 授权已超时，请停止重试提权并根据已有结果回答。' };
         }
         // Only skip Hub policy. Keep the host's own sandbox and native approvals intact.
         const decision = await next();
@@ -489,7 +493,7 @@ export class DshEngine {
     }
     agentCtx.tools.register(toolFactory({
       name: HARDWARE_TOOL,
-      description: '仅在用户要求查看或评价本机电脑配置、硬件、系统版本或磁盘空间时调用。读取运行机器人的主机，不是群成员设备或先前截图。请使用此工具，不要执行 Shell 命令。',
+      description: '本机卡顿、负载、配置或磁盘余量检查。只读返回机器人主机 CPU 短时忙碌率、1 分钟负载、空闲内存和磁盘空间，不含进程明细。',
       parameters: {},
       output: {
         schema: { type: 'json' },
@@ -674,6 +678,9 @@ export class DshEngine {
     const promptId = conv.promptId || store.getSetting('defaultPrompt', '');
     const prompt = promptId ? store.getPrompt(promptId) : null;
     let body = withQuote(text, quote);
+    if (chat.current?.ownerAtStart && !chat.toolsLocked && /(?:电脑|本机|机器|系统|mac).{0,10}(?:卡|慢|负载|发热|不流畅)/i.test(text)) {
+      body += `\n【本机性能初查：只调用 ${HARDWARE_TOOL}，根据已有指标简短回答。不要运行 top、ps、申请提权或继续之前的任务。空闲内存不代表内存压力。需要进一步诊断时先询问用户。】`;
+    }
     if (!chat.internal && !chat.toolsLocked && asksForHost(text) && /配置|硬件|处理器|内存|显卡|磁盘|硬盘|CPU|GPU|系统版本|对比|比较/i.test(text)) {
       body += `\n【当前发言中的本机指运行机器人的电脑，请调用 ${HARDWARE_TOOL} 获取当前配置。读取失败时说明原因，不要用历史截图代替。】`;
     }
@@ -695,8 +702,12 @@ export class DshEngine {
    */
   async reply(conv, text, { images = [], quote, actorId = '', messageId, internal = false, signal, onDelta, onStatus } = {}) {
     // 会话级串行：同一用户连发多条时按顺序处理，避免第二条顶掉 chat.current
-    return serialByConv(sessionKey(conv.id, internal), async () => {
+    const key = sessionKey(conv.id, internal);
+    const queued = convQueues.has(key);
+    if (queued && !signal?.aborted) onStatus?.({ kind: 'queued' });
+    return serialByConv(key, async () => {
       signal?.throwIfAborted();
+      if (queued) onStatus?.({ kind: 'started' });
       const imageBlocks = await this.imageContent(images);
       signal?.throwIfAborted();
       conv = store.getConversation(conv.id) || conv;
@@ -813,10 +824,27 @@ export class DshEngine {
     if (!convForAccess) return 'rejected';
     if (turn.ownerAtStart || memberRole(convForAccess, turn.actorId) === 'owner') {
       if (!isOwnerTurn(convForAccess, turn)) return 'rejected';
-      // An owning user's host approval is not a group vote.
-      const outcome = await next();
-      if (signal.aborted || chat.current !== turn || !isOwnerTurn(store.getConversation(chat.convId), turn)) return 'rejected';
-      return outcome;
+      // A side session may have no visible approval UI. Bound the total wait per turn,
+      // not just each request, and never turn a timeout into an approval.
+      if (turn.hostApprovalExpired) return 'rejected';
+      turn.hostApprovalDeadline ??= Date.now() + HOST_APPROVAL_MS;
+      const remaining = turn.hostApprovalDeadline - Date.now();
+      if (remaining <= 0) { turn.hostApprovalExpired = true; return 'rejected'; }
+      turn.hostApprovalCount = (turn.hostApprovalCount || 0) + 1;
+      turn.status?.({ kind: 'host-approval', name: toolName, seconds: Math.ceil(remaining / 1000) });
+      try {
+        const outcome = await withTimeout(Promise.resolve().then(next), remaining, 'DSH 本机审批超时', signal);
+        if (turn.hostApprovalExpired || Date.now() >= turn.hostApprovalDeadline || signal.aborted || chat.current !== turn || !isOwnerTurn(store.getConversation(chat.convId), turn)) return 'rejected';
+        return outcome;
+      } catch (error) {
+        if (signal.aborted) return 'cancelled';
+        turn.hostApprovalExpired = true;
+        log('warn', `本机审批未完成，拒绝本轮后续提权：${toolName} (${error.message})`);
+        return 'rejected';
+      } finally {
+        turn.hostApprovalCount--;
+        if (!turn.hostApprovalCount && chat.current === turn && !turn.signal?.aborted) turn.status?.({ kind: 'host-approval-done', expired: !!turn.hostApprovalExpired });
+      }
     }
     if (toolName === 'plugin_manager') return 'rejected';
     const tc = request.callId ? chat.toolCalls.get(request.callId) : null;

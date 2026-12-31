@@ -397,6 +397,8 @@ export function createWecomChannel(account = {}) {
     if (!client) throw new Error('企微发送通道未连接');
     const streamId = generateReqId('stream');
     let statusLine = '';
+    let hostWaiting = false;
+    let hostExpired = false;
     let text = '';
     let lastSent = 0;
     let timer = null;
@@ -409,7 +411,7 @@ export function createWecomChannel(account = {}) {
       (content) => store.updateMessage(draft.id, { content, meta: { streaming: true, status: statusLine } }),
       { intervalMs: 120 },
     );
-    const pushWeb = () => persist.push(text || (statusLine ? `_${statusLine}_` : '_思考中…_'));
+    const pushWeb = () => persist.push(text || (statusLine ? '' : '_思考中…_'));
     const flush = async (finish) => {
       if (closed || signal.aborted) return;
       if (finish) closed = true;
@@ -452,8 +454,17 @@ export function createWecomChannel(account = {}) {
         onStatus: (s) => {
           if (closed || signal.aborted) return;
           if (s.kind === 'tool' && ['send_meme', 'send_dafeiyu_sticker'].includes(s.name)) hasStickerTool = true;
-          if (s.kind === 'tool') statusLine = `⚙️ 正在执行 ${s.name}${s.args ? `：${String(s.args).slice(0, 60)}` : ''}…`;
-          else if (s.kind === 'tool-done') statusLine = '';
+          if (s.kind === 'queued') statusLine = '前一条消息还在处理中，已排队…';
+          else if (s.kind === 'started') statusLine = '';
+          else if (s.kind === 'host-approval') {
+            hostWaiting = true;
+            statusLine = `等待 DSH 本机授权：${s.name}（最多 ${s.seconds} 秒，未批准则跳过）`;
+          } else if (s.kind === 'host-approval-done') {
+            hostWaiting = false;
+            hostExpired = s.expired;
+            statusLine = hostExpired ? '未获本机授权，正在整理已有结果…' : '';
+          } else if (s.kind === 'tool' && !hostWaiting) statusLine = `⚙️ 正在调用 ${s.name}…`;
+          else if (s.kind === 'tool-done' && !hostWaiting) statusLine = hostExpired ? '未获本机授权，正在整理已有结果…' : '';
           else if (s.kind === 'approval') {
             const number = s.approval?.id ? ` ${approvalCode(s.approval.id)}` : '';
             statusLine = s.outcome ? '' : `等待审批，请回复「批准${number}」或「拒绝${number}」`;

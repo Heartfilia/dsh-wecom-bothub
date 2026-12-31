@@ -47,8 +47,10 @@ test('群内跨成员共享，私聊和内部问答隔离；重启恢复、权�
     store.saveMember(group.id, senderId, '本地昵称', '私人笔记');
   }
   store.saveMember(group.id, '', '', '全群约定');
-  const say = actorId => engine.reply(group, '继续', { actorId });
+  const phases = [];
+  const say = actorId => engine.reply(group, '继续', { actorId, onStatus: s => phases.push([actorId, s.kind]) });
   await Promise.all([say('a'), say('b')]);
+  assert.deepEqual(phases, [['b', 'queued'], ['b', 'started']]);
   const first = engine.chats.get(group.id);
   assert.match(inputs[0], /群权限表/);
   assert.match(inputs[0], /全群约定/);

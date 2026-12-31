@@ -3,9 +3,25 @@ import { statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const run = promisify(execFile);
 export const HARDWARE_TOOL = 'read_local_hardware';
+
+// Only aggregate counters, never process names, arguments or paths.
+export function cpuBusyPercent(before, after) {
+  if (!before.length || before.length !== after.length) return null;
+  let idle = 0, total = 0;
+  for (const [i, cpu] of after.entries()) {
+    for (const [key, value] of Object.entries(cpu.times)) {
+      const delta = value - before[i].times[key];
+      if (!Number.isFinite(delta) || delta < 0) return null;
+      total += delta;
+      if (key === 'idle') idle += delta;
+    }
+  }
+  return total ? Math.round(100 * (total - idle) / total) : null;
+}
 
 // system_profiler 还包含序列号、UUID 和显示器标识，只有下列字段可进入会话。
 export function macHardware(profile) {
@@ -24,6 +40,7 @@ export function macHardware(profile) {
 
 export async function readLocalHardware() {
   const cpus = os.cpus();
+  const busy = delay(500).then(() => cpuBusyPercent(cpus, os.cpus()));
   const summary = {
     source: '运行企微机器人的电脑', system: `${os.type()} ${os.release()}`, architecture: os.arch(),
     cpu: cpus[0]?.model || '未知', logicalCpus: cpus.length || os.availableParallelism(), memoryGiB: Math.round(os.totalmem() / 2 ** 30),
@@ -42,5 +59,8 @@ export async function readLocalHardware() {
     if (version) summary.system = `macOS ${version}`;
     if (profile) Object.assign(summary, profile);
   }
+  summary.cpuBusyPercent500ms = await busy;
+  summary.loadAverage1m = Number(os.loadavg()[0].toFixed(2));
+  summary.freeMemoryGiB = Number((os.freemem() / 2 ** 30).toFixed(2));
   return summary;
 }
