@@ -52,20 +52,20 @@
 | `0.3.0-rc.5` | 加载、企微长连接收发、Agent 回复、审批、Web 工作台 |
 | `0.4.0-rc.1` | 加载、多平台收发、统一收件箱、角色、主题跟随、兼容性自检 |
 
-新版本验证通过后，把它加进 [`server/compat.mjs`](server/compat.mjs) 的 `TESTED_DSH_VERSIONS` 数组即可，自检会据此判断。
+实测版本仅用于日志标注，不决定是否告警。未列入表格的版本也会按实际接口检测。
 
 ### 启动自检
 
-插件加载时（失败也不影响启动）会：
+插件等待 Agent 初始化结束后自检；工作台请求完整状态时重新核对，结果不变时不重复写库或刷日志。
 
 1. 读取宿主版本（运行时服务 `getVersion()`，拿不到则读安装目录里的 `dsh/package.json`）
-2. 核对依赖的宿主 API：`defineTool`、`sandboxPolicy`、`userApproval`、`webTools`
-3. 核对依赖的服务：`agents`、`sessions`、`llm`、`agentDefaultModel`、`approval`、`permissionPresets`、`webServer`、`skills`
+2. 核对 Agent 初始化、消息构建、模型选择、工具定义、只读沙箱、审批策略和联网工具的实际函数导出。
+3. 检查会话创建、恢复和保存，模型、审批、权限、技能、图片、预设及插件查询等宿主服务的具体方法。
 
-结果写入设置 `diag:compat`，并随 `/api/state` 暴露。**版本不在已验证列表，或缺了 API / 服务时，设置页顶部会出现黄色提示条，列出缺失项，但插件照常运行。**
+在「连接与设置 → 运行设置 → 运行环境」查看版本和接口状态。正常时不显示顶部警告；可选能力缺失时显示黄色提示，核心接口异常时显示红色提示，列出受影响的功能。独立运行不复用旧的宿主检测结果。若 DSH 缺失启动所需的硬依赖，插件可能无法挂载，此时请先检查 DSH 插件管理器。
 
 ```json
-{ "version": "0.4.0-rc.1", "tested": true, "missingApis": [], "missingServices": [], "warning": false }
+{ "version": "0.4.0-rc.2", "tested": false, "missingApis": [], "missingServices": [], "level": "ok", "issues": [], "warning": false }
 ```
 
 ### 升级 DSH 后建议做一次快速验证

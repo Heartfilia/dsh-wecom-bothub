@@ -167,21 +167,17 @@ function renderSettings() {
   const botTabs = platforms.map(p => [`p:${p.id}`, p.name]);
   const runtimeTabs = [['runtime', '运行设置'], ['logs', '运行日志']];
   if (![...botTabs, ...runtimeTabs].some(([key]) => key === settingsTab)) settingsTab = botTabs[0]?.[0] ?? 'runtime';
-  const compat = st.compat;
-  const compatBanner = compat?.warning ? `<div class="compat-banner">${uiIcon('AlertCircle',16)}<div>
-      <strong>当前 DSH ${esc(compat.version || '版本未知')} 不在已验证列表内</strong>
-      <p class="hint">已验证：0.3.0-rc.5 / 0.4.0-rc.1。插件仍会继续运行；若发现功能异常，请查看「运行日志」。</p>
-      ${compat.missingApis?.length ? `<p class="hint">缺少 API：${esc(compat.missingApis.join('、'))}</p>` : ''}
-      ${compat.missingServices?.length ? `<p class="hint">缺少服务：${esc(compat.missingServices.join('、'))}</p>` : ''}
-    </div></div>` : '';
   page.innerHTML=`<header class="models-heading"><h2>连接与设置</h2><span class="scope-label">v${esc(st.version || '')}</span><span id="connectionState"></span></header>
-    ${compatBanner}
+    <div id="compatNotice" aria-live="polite"></div>
     <div class="settings-nav">
       ${botTabs.length ? `<nav aria-label="机器人设置">${uiTabs(botTabs, settingsTab)}</nav>` : ''}
       <nav aria-label="运行管理">${uiTabs(runtimeTabs, settingsTab)}</nav>
     </div>
     ${platforms.map((p) => platformPane(p)).join('')}
     <section class="settings-pane" data-panel="runtime">
+      <div class="settings-block runtime-info"><div class="section-line"><h3>运行环境</h3><span id="compatState" class="tag"></span></div>
+        <div class="runtime-versions"><span>DSH 版本 <strong id="hostVersion"></strong></span><span>插件版本 <strong>${esc(st.version || '未知')}</strong></span></div>
+      </div>
       <div class="section-line settings-footer"><div><h3>默认自动回复</h3><p class="hint">平台里没有单独设置时，跟随这里。</p></div>${uiSwitch('swGlobal', '默认自动回复', st.autoReply)}</div>
       <form class="settings-block" id="generalForm">
         <div class="field"><label for="botName">默认机器人名称</label><input class="input" id="botName" maxlength="64" required value="${esc(st.botName)}"></div>
@@ -373,6 +369,18 @@ function wecomPane(p) {
 function updateConnectionState() {
   if (S.view !== 'settings') return;
   const { wecom: w, autoReply, engine } = S.state;
+  const report = S.state.compat;
+  const notice = $('#compatNotice');
+  if (notice) {
+    const [label, color] = ({ ok: ['接口正常','green'], warning: ['部分功能受限','amber'], error: ['核心功能异常','red'] })[report?.level] || ['未检测',''];
+    $('#hostVersion').textContent = report ? report.version || '未知' : w.mock ? '模拟模式' : '独立运行';
+    $('#compatState').className = `tag ${color}`;
+    $('#compatState').textContent = `兼容性检测 · ${label}`;
+    notice.innerHTML = report?.warning ? `<div class="compat-banner ${color}">${uiIcon('AlertCircle',16)}<div>
+      <strong>DSH ${esc(label)}</strong>
+      ${(report.issues || []).map(i => `<p class="hint">${esc(i.feature)}：${esc(i.key)} 不可用</p>`).join('')}
+      <p class="hint">详情请查看「运行日志」。</p></div></div>` : '';
+  }
   const status = $('#connectionState');
   if (status) {
     status.className = 'tag ' + (w.mock ? 'amber' : w.status === 'connected' ? 'green' : w.status === 'error' ? 'red' : '');

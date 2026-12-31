@@ -43,10 +43,10 @@ const HOST_APPROVAL_MS = 20_000;
 /** 供兼容性自检：宿主提供的 API 是否都拿到了。 */
 export function hostApiProbe() {
   return {
-    defineTool: !!defineTool,
-    sandboxPolicy: !!setSandboxMode,
-    userApproval: !!setApprovalPolicy,
-    webTools: !!dshWebTools,
+    defineTool: typeof defineTool === 'function',
+    sandboxPolicy: typeof setSandboxMode === 'function',
+    userApproval: typeof setApprovalPolicy === 'function',
+    webTools: typeof dshWebTools?.applyWebFetchTool === 'function' && typeof dshWebTools?.applyWebSearchTool === 'function',
   };
 }
 
@@ -176,7 +176,7 @@ export class DshEngine {
     this.onApprovalAsked = null; // (approval) => Promise<void>  由通道层设置，用于 IM 通知
     this.disposers = [];
     this.directRoutes = new DirectAgentRoutes({ attachments: () => this.svc('attachments') || undefined });
-    this.ready = this.init().catch((e) => { log('error', 'DSH 引擎初始化失败:', e.message); });
+    this.ready = this.init().catch((e) => { this.initFailed = true; log('error', 'DSH 引擎初始化失败:', e.message); });
   }
 
   async init() {
@@ -199,7 +199,16 @@ export class DshEngine {
     bus.emit('status');
   }
 
-  get available() { return !!this.SessionId; }
+  hostApiProbe() {
+    return {
+      ...hostApiProbe(), engine: !this.initFailed,
+      SessionId: typeof this.SessionId === 'function',
+      installModelSelection: typeof this.installModelSelection === 'function',
+      createUserMessage: typeof this.createUserMessage === 'function',
+    };
+  }
+
+  get available() { return !this.initFailed && typeof this.SessionId === 'function'; }
 
   /** Agent 预设列表（供 UI 选择）；无 agentPresets 服务时为空 */
   async listPresets() {
@@ -318,7 +327,7 @@ export class DshEngine {
   /** 列出当前 DSH 宿主可用的技能（供技能管理页展示）。 */
   async listDshSkills() {
     try {
-      const skills = this.ctx?.skills;
+      const skills = this.svc('skills');
       if (!skills?.list) return [];
       const list = await skills.list({});
       return (list || []).map((skill) => ({

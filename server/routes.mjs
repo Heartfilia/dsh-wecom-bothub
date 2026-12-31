@@ -118,7 +118,7 @@ async function deliverManual(conv, msg) {
   return save('ok');
 }
 
-export function createRouter({ publicDir }) {
+export function createRouter({ publicDir, checkCompat }) {
   // ---------- SSE ----------
   const sseClients = new Set();
   const localClients = new WeakSet();
@@ -179,6 +179,7 @@ export function createRouter({ publicDir }) {
   }
 
   async function statePayload(local = false) {
+    await checkCompat?.();
     const dsh = getDshEngine();
     return {
       ...statusPayload(),
