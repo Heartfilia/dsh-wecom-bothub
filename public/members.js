@@ -60,7 +60,7 @@ async function openMembers(selectedId) {
         <div class="field"><label for="memberAlias">群内昵称</label><input class="input" id="memberAlias" maxlength="32" value="${esc(person.nickname)}" placeholder="未设置"><span class="hint">仅在工作台显示，不发送给 Agent，也不作为记忆。</span></div>
         <div class="field"><label>群内角色</label><div class="role-seg" data-role="${esc(person.userId)}">
           ${['member','admin','owner'].map((r) => `<button type="button" data-role-pick="${r}" class="${(person.role || 'member') === r ? 'on' : ''}">${r === 'owner' ? '拥有者' : r === 'admin' ? '管理员' : '成员'}</button>`).join('')}
-        </div><div class="hint">拥有者每个群只能有一个人；改选后原拥有者自动降为管理员。拥有者拥有全部权限。</div></div>` : ''}
+        </div><div class="hint">角色绑定本群的用户 ID，不看昵称。拥有者拥有工作台最高权限，改选后原拥有者降为管理员。</div></div>` : ''}
       <div class="field"><label class="editor-label" for="memberMemory">${individual ? '个人备注' : '群共享记忆'}<span id="memorySize"></span></label>
         <textarea class="input" id="memberMemory" rows="7" maxlength="1000" placeholder="${individual ? '仅供工作台查看的个人备注' : '本群约定、共同话题'}">${esc(person.memory)}</textarea>
         <span class="hint">${individual ? '仅保存在工作台，不发送给群聊 Agent。' : '全群共用一个上下文，只有群共享记忆会发送给 Agent。'}</span></div>`;
@@ -74,6 +74,7 @@ async function openMembers(selectedId) {
     if (roleSeg) roleSeg.onclick = (e) => {
       const btn = e.target.closest('[data-role-pick]');
       if (!btn) return;
+      if (btn.dataset.rolePick === 'owner' && person.role !== 'owner' && !confirm(`将本群最高权限授予 ID ${person.userId}？此人可请求操作本机和访问工作区外文件，结果可能发到群里。`)) return;
       runUI(async () => {
         await api('POST', `/api/conversations/${encodeURIComponent(conv.id)}/members/${encodeURIComponent(person.userId)}/role`, { role: btn.dataset.rolePick });
         toast('角色已更新', 'ok');
@@ -212,7 +213,6 @@ async function openGroupAccess() {
   const caps = (S.state.capabilities || []).filter((c) => !c.locked);
   const access = data.access || { member: {}, admin: {} };
   const customized = !!(data.conversation?.access?.member || data.conversation?.access?.admin || data.conversation?.access?.owner);
-  const inventory = caps.filter(c => c.id === 'apps' || c.id === 'plugins');
   const dlg = document.createElement('dialog');
   dlg.id = 'groupAccessPanel';
   dlg.className = 'model-editor compact';
@@ -227,8 +227,7 @@ async function openGroupAccess() {
           ${uiSwitch('acc-' + c.id + '-admin', c.name + ' 管理员', access.admin[c.id] === true)}
         </div>`).join('')}
       </div>
-      <p class="hint">拥有者仅需单独授权以下清单，其他可配置能力始终开启。</p>
-      <div class="access-table">${inventory.map(c => `<div class="access-row"><span style="grid-column:span 2">${esc(c.name)}</span>${uiSwitch('acc-' + c.id + '-owner', c.name + ' 拥有者', access.owner?.[c.id] === true)}</div>`).join('')}</div>
+      <p class="hint">拥有者按本群发送者 ID 核验，不受上表、工作台命令规则或工作区边界限制。DSH 和系统授权仍生效。群内回复全群可见。</p>
     </div>
     <footer><button type="button" class="btn ghost sm" id="accReset">恢复跟随默认</button><div class="editor-spacer"></div><button type="button" class="btn ghost" data-action="cancel">取消</button><button class="btn primary" id="accSave">保存</button></footer></form>`;
   document.body.append(dlg);
@@ -247,8 +246,7 @@ async function openGroupAccess() {
     toast('已恢复跟随默认能力', 'ok');
   }, find('#accReset'));
   find('#accSave').onclick = () => runUI(async () => {
-    const payload = { member: {}, admin: {}, owner: {} };
-    for (const c of inventory) payload.owner[c.id] = find(`#acc-${c.id}-owner`).classList.contains('on');
+    const payload = { member: {}, admin: {} };
     for (const c of caps) for (const role of ['member', 'admin']) {
       payload[role][c.id] = find(`#acc-${c.id}-${role}`).classList.contains('on');
     }

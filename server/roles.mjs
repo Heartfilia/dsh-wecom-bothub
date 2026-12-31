@@ -21,8 +21,7 @@ export function accessMatrix(conv) {
   const saved = (conv && conv.access) || {};
   const defaults = capabilitySettings();
   const pick = role => effectiveValues(saved[role], defaults);
-  const { apps, plugins } = pick('owner');
-  return { member: pick('member'), admin: pick('admin'), owner: { apps, plugins } };
+  return { member: pick('member'), admin: pick('admin'), owner: { apps: true, plugins: true } };
 }
 
 export function memberRole(conv, userId) {
@@ -30,13 +29,19 @@ export function memberRole(conv, userId) {
   return store.memberRole(conv.id, userId);
 }
 
+// Require both the immutable inbound sender and the current role. Never infer from text or quotes.
+export function isOwnerTurn(conv, turn) {
+  return !!turn?.ownerAtStart && !turn.signal?.aborted && memberRole(conv, turn.actorId) === 'owner'
+    && store.matchesInbound(conv, turn.messageId, turn.actorId);
+}
+
 /** 某项能力在会话里是否启用：单聊/群聊有单独设置就用它，否则用默认值。 */
 export function conversationCapabilityEnabled(conv, userId, capId) {
+  if (memberRole(conv, userId) === 'owner') return true;
   if (capId === 'computer') return false;
   if (!conv) return capabilitySettings()[capId] === true;
   if (conv.type === 'group') {
     const role = memberRole(conv, userId);
-    if (role === 'owner') return accessMatrix(conv).owner[capId] ?? true;
     return accessMatrix(conv)[role === 'admin' ? 'admin' : 'member'][capId] === true;
   }
   const access = singleAccess(conv);
@@ -50,8 +55,8 @@ export function conversationCapabilityEnabled(conv, userId, capId) {
 export function conversationCapabilityDenial(conv, userId, toolName) {
   const cap = capabilityOf(toolName);
   if (!cap) return '';
-  if (cap.locked) return '控制电脑属于内置安全限制，不能通过会话授权。';
   if (conversationCapabilityEnabled(conv, userId, cap.id)) return '';
+  if (cap.locked) return '控制电脑仅限本群拥有者。';
   const scope = !conv ? '默认' : conv.type === 'group' ? ROLE_LABELS[memberRole(conv, userId)] : '本会话';
   const target = !conv ? '审批与权限 → 默认能力' : conv.type === 'group' ? '会话设置 → 本群权限' : '会话设置 → 本会话权限';
   return `「${cap.name}」在${scope}权限里已关闭，请机主在「${target}」调整。不要改用其他工具重试。`;

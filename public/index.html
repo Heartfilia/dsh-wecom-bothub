@@ -807,7 +807,7 @@ function renderApprovalCard(a) {
   const badge = `<span class="tag ${pending || status === 'timeout' ? 'amber' : status === 'allowed-once' ? 'green' : 'red'}">${esc(approvalStatus[status] || status)}</span>`;
   return `<div class="appr ${pending ? '' : 'decided'}"><div class="ic">${uiIcon(pending ? 'Clock3' : a.status === 'allowed-once' ? 'CheckCircle2' : 'XCircle',18)}</div>
     <div class="bd"><div class="t">Agent 请求执行 <span class="code">${esc(a.toolName)}</span> ${badge}</div><div class="a">${esc(a.args)}</div>${a.reason ? `<div class="r">原因：${esc(a.reason)}</div>` : ''}<div class="r">${fmtTime(a.created)}${a.decidedBy && status !== 'timeout' ? ` · ${esc(a.decidedBy)}` : ''}</div></div>
-    <div class="acts">${pending ? '<span class="hint">请在企微由白名单使用者审批</span>' : ''}</div></div>`;
+    <div class="acts">${pending ? '<span class="hint">请由本群拥有者、管理员或白名单使用者在企微审批</span>' : ''}</div></div>`;
 }
 
 function modelPickerHTML(c) {

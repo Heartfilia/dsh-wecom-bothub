@@ -333,7 +333,7 @@ export function createWecomChannel(account = {}) {
     if (decision) return this.cmdDecide(frame, convId, pending, decision.outcome, decision);
     if (command) {
       const [, simple, setting, arg = ''] = command;
-      if (body.chattype === 'group' && (arg || (simple && simple !== 'status')) && !isAuthorizationUser(actorId, platformSettings('wecom').authorizationUsers)) {
+      if (body.chattype === 'group' && (arg || (simple && simple !== 'status')) && store.memberRole(convId, actorId) !== 'owner' && !isAuthorizationUser(actorId, platformSettings('wecom').authorizationUsers)) {
         return this.replyFrame(frame, '仅指定使用者可以更改群聊设置或重置会话，本次操作未生效。');
       }
       if (simple === 'stop') { store.setAutoReply(convId, false); return this.replyFrame(frame, '已关闭本会话自动回复，切换为人工模式。'); }

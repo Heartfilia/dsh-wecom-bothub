@@ -131,7 +131,7 @@ function renderRules() {
       <select class="select r-dec" aria-label="处理方式" data-field="decision">${Object.entries(choices).map(([key,name])=>`<option value="${key}" ${r.decision===key?'selected':''}>${name}</option>`).join('')}</select>
       <div class="entry-actions">${position?uiTool('up','ArrowUp','上移'):''}${position<editable.length-1?uiTool('down','ArrowDown','下移'):''}${uiTool('delete','Trash2','删除规则')}</div></div>`).join('') || uiEmpty('ListChecks','未添加自定义规则')}</div>
     <div class="form-actions"><button type="button" class="btn" id="addRule">${uiIcon('Plus')}添加规则</button><span class="editor-spacer"></span><button type="button" class="btn ghost" id="resetRules">还原</button><button class="btn primary" id="saveRules">${uiIcon('Save')}保存规则</button></div>
-    <div class="hint">表情发送与图库查询在只读模式下仍可使用，技能开关单独生效。内置拒绝项不可放行。</div></form>`;
+    <div class="hint">规则及内置拒绝项适用于成员、管理员和私聊。拥有者本人的操作由 DSH 和系统授权控制。</div></form>`;
   $('#ruleForm').oninput=e=>{
     const field=e.target;
     if(field.name==='rule-mode')draft.mode=field.value;
@@ -169,7 +169,7 @@ function renderCapabilities() {
   const caps = S.state.capabilities || [];
   $('#approvalContent').innerHTML = `<div class="settings-block">
     <div class="cap-head"><h3>默认能力</h3><span class="tag">新会话默认</span></div>
-    <p class="hint">新会话默认使用这里的设置。某个群或某个私聊单独设置后，以那个会话为准，可以放宽也可以收紧。比如默认关掉「执行命令」，再给管理员或某个私聊单独打开。「控制电脑」是内置硬限制，始终关闭。</p>
+    <p class="hint">默认能力适用于成员、管理员和私聊，可在会话里单独调整。拥有者按本群发言人 ID 验证，不受默认能力限制。控制电脑仅限本群拥有者，仍需 DSH 和系统授权。</p>
     ${caps.map((c) => `<div class="cap-row">
       <div class="entry-main"><div class="entry-title">${esc(c.name)}${c.locked ? '<span class="tag">内置限制</span>' : ''}</div>
         <div class="hint">${esc(c.hint)}</div></div>

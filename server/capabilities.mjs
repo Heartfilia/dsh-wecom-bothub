@@ -17,7 +17,7 @@ export const CAPABILITIES = [
   { id: 'skills', name: '技能', hint: '调用已启用的技能', patterns: [/^skill$/i] },
   { id: 'apps', name: '查看后台运行应用', hint: '仅返回机器人所在 Mac 的运行应用名称，群内回复全群可见', defaultOn: false, tool: APPS_TOOL },
   { id: 'plugins', name: '查看 DSH 插件列表', hint: '仅返回已安装插件包的名称、版本及启用状态，不允许管理插件', defaultOn: false, tool: PLUGINS_TOOL },
-  { id: 'computer', name: '控制电脑', hint: '截图、录屏、GUI 自动化、进程控制', locked: true, patterns: [/computer|screenshot|screencapture|clipboard|gui|mouse|keyboard/i] },
+  { id: 'computer', name: '控制电脑', hint: '仅限经核验的本群拥有者，仍受 DSH 和操作系统授权限制', locked: true, patterns: [/computer|screenshot|screencapture|clipboard|gui|mouse|keyboard|^cua_run_code$/i] },
 ];
 
 const byId = new Map(CAPABILITIES.map((c) => [c.id, c]));

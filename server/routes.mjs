@@ -280,8 +280,9 @@ export function createRouter({ publicDir }) {
       }
       if (method === 'POST') {
         if (isGroup) {
-          const clean = accessMatrix(conv);
-          for (const role of ['member', 'admin', 'owner']) {
+          const { member, admin } = accessMatrix(conv);
+          const clean = { member, admin };
+          for (const role of ['member', 'admin']) {
             for (const [key, value] of Object.entries(body?.[role] || {})) {
               if (Object.hasOwn(clean[role], key) && typeof value === 'boolean') clean[role][key] = value;
             }

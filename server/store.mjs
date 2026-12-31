@@ -327,7 +327,14 @@ export const store = {
     return Object.fromEntries(db.prepare(`SELECT user_id, nickname FROM group_members
       WHERE conv_id=? AND nickname<>''`).all(convId).map(r => [r.user_id, r.nickname]));
   },
-  /** 读取某成员在本群的角色；未记录按 member。 */
+  /** 防止待处理的旧消息在角色提升后取得拥有者权限。 */
+  matchesInbound(conv, messageId, actorId) {
+    if (!conv || conv.mock || !Number.isSafeInteger(messageId) || !actorId) return false;
+    return !!db.prepare(`SELECT 1 FROM messages WHERE id=? AND conv_id=? AND source='wecom'
+      AND role='user' AND status='ok' AND json_extract(meta,'$.senderId')=?
+      AND json_extract(meta,'$.platform')=? AND json_extract(meta,'$.ownerAtReceipt')=1 AND NOT coalesce(json_extract(meta,'$.internal'),0)
+      AND NOT coalesce(json_extract(meta,'$.command'),0)`).get(messageId, conv.id, actorId, conv.platform);
+  },
   memberRole(convId, userId) {
     if (!convId || !userId) return 'member';
     const row = db.prepare('SELECT role FROM group_members WHERE conv_id=? AND user_id=?').get(convId, userId);
@@ -339,8 +346,10 @@ export const store = {
     if (!['owner', 'admin', 'member'].includes(role)) return null;
     const exists = db.prepare('SELECT 1 FROM group_members WHERE conv_id=? AND user_id=?').get(convId, userId);
     if (!exists) return null;
-    if (role === 'owner') db.prepare("UPDATE group_members SET role='admin' WHERE conv_id=? AND role='owner' AND user_id<>?").run(convId, userId);
-    db.prepare('UPDATE group_members SET role=? WHERE conv_id=? AND user_id=?').run(role, convId, userId);
+    transaction(() => {
+      if (role === 'owner') db.prepare("UPDATE group_members SET role='admin' WHERE conv_id=? AND role='owner' AND user_id<>?").run(convId, userId);
+      db.prepare('UPDATE group_members SET role=? WHERE conv_id=? AND user_id=?').run(role, convId, userId);
+    });
     bus.emit('members', { convId, names: this.memberNames(convId) });
     return this.groupMembers(convId);
   },
@@ -380,6 +389,9 @@ export const store = {
     const t = now();
     const internal = source === 'web' || source === 'auto:internal' || meta.internal;
     if (internal) meta = { ...meta, internal: true };
+    if (!internal && source === 'wecom' && role === 'user' && meta.senderId) {
+      meta = { ...meta, ownerAtReceipt: this.memberRole(convId, meta.senderId) === 'owner' };
+    }
     const id = transaction(() => {
       const result = db.prepare(`INSERT INTO messages (conv_id,msgid,role,content,source,image_count,status,error,meta,created)
         VALUES (?,?,?,?,?,?,?,?,?,?)`).run(convId, msgid, role, content, source, images.length, status, error, JSON.stringify(meta), t);

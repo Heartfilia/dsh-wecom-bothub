@@ -21,7 +21,8 @@ import { DirectAgentRoutes } from './direct-agent.mjs';
 import { HARDWARE_TOOL, readLocalHardware } from './local-hardware.mjs';
 import { APPS_TOOL, PLUGINS_TOOL, isInventory, runningApps, installedPlugins } from './inventory.mjs';
 import { isDshSkillBlocked, enabledDshSkills } from './dsh-skills.mjs';
-import { conversationCapabilityDenial } from './roles.mjs';
+import { conversationCapabilityDenial, memberRole, isOwnerTurn } from './roles.mjs';
+import { platformSettings } from './platform-settings.mjs';
 import { withQuote } from './message-content.mjs';
 import { contextUpdates } from './group-policy.mjs';
 
@@ -235,7 +236,7 @@ export class DshEngine {
    * approval/request 处理宿主后续发起的审批，仅接管本引擎创建的 Agent。
    */
   interceptAgentTools(agentCtx, convId, cwd, key = convId) {
-    // 统一前置钩子在工具 body 与 Shell 子进程启动之前执行，任何权限档位都不能放行硬禁止项。
+    // 前置钩子按真实发言人分流；共享会话不切换到全权限档位。
     // 只监听本 Agent 作用域的事件；绝不改写共享 tools 服务或全局工具定义。
     // 历史 bug：旧式 tools.view 包装会替换全局共享的 def.execute，把企微规则泄漏到
     // DSH 桌面端自己的会话（全局 bash 被 readonly 规则拒绝）。该包装已移除。
@@ -247,13 +248,25 @@ export class DshEngine {
       }
       const name = exec?.name;
       const args = exec?.arguments;
+      const convForAccess = store.getConversation(convId);
+      if (!convForAccess || session.internal) return { kind: 'deny', reason: '无法确认外部会话。' };
+      if (turn.ownerAtStart || memberRole(convForAccess, turn.actorId) === 'owner') {
+        if (!isOwnerTurn(convForAccess, turn) || exec.agent !== session.agent) {
+          return { kind: 'deny', reason: '拥有者身份已变更或无法验证，请本人重新发起。' };
+        }
+        // Only skip Hub policy. Keep the host's own sandbox and native approvals intact.
+        const decision = await next();
+        if (this.chats.get(key) !== session || session.current !== turn || !isOwnerTurn(store.getConversation(convId), turn)) {
+          return { kind: 'deny', reason: '本轮身份已失效。' };
+        }
+        return decision;
+      }
       if (name === 'plugin_manager') return { kind: 'deny', reason: `机器人不允许管理插件。仅查询已安装的 DSH 插件请使用 ${PLUGINS_TOOL}，查询 Mac 运行应用请使用 ${APPS_TOOL}。` };
       const reason = hardDenial(name, args);
       if (reason) {
         log('warn', `硬拒绝 ${convId}: ${reason}`);
         return { kind: 'deny', reason: `${reason}。此操作不可通过审批放行，也不能切换权限档位绕过。` };
       }
-      const convForAccess = store.getConversation(convId);
       const capabilityReason = conversationCapabilityDenial(convForAccess, session?.current?.actorId || '', name);
       if (capabilityReason) {
         log('warn', `能力已关闭，拒绝 ${convId}: ${name}`);
@@ -281,6 +294,7 @@ export class DshEngine {
         if (exec.callId) chat.toolCalls.set(exec.callId, { name, args });
         const outcome = await this.onApproval({ agent: exec.agent, toolName: name, callId: exec.callId, signal: exec.signal, reason: '命令规则要求确认' }, async () => 'rejected');
         if (outcome === 'allowed-once' && chat.current === turn && !exec.signal?.aborted && !turn.signal?.aborted && this.chats.get(key) === chat
+          && memberRole(store.getConversation(convId), turn.actorId) !== 'owner'
           && !conversationCapabilityDenial(store.getConversation(convId), turn.actorId, name)) {
           // 记录已批准的 callId：同一调用随后触发的原生审批不再重复询问。
           if (exec.callId) chat.approvedCalls.add(exec.callId);
@@ -453,6 +467,8 @@ export class DshEngine {
           const check = () => {
             const conv = chat && store.getConversation(chat.convId);
             if (!conv || !turn?.actorId || turn.quoteOnly || turn.signal?.aborted || chat.toolsLocked || this.chats.get(key)?.current !== turn) throw new Error('当前会话或发言人不可用，拒绝查询。');
+            if (isOwnerTurn(conv, turn)) return;
+            if (turn.ownerAtStart || memberRole(conv, turn.actorId) === 'owner') throw new Error('拥有者身份已变更或无法验证。');
             const denied = conversationCapabilityDenial(conv, turn.actorId, name);
             if (denied) throw new Error(denied);
             if (evaluateRules(store.getRules(), { toolName: name, args: {} }) === 'deny') throw new Error('命令规则明确拒绝该查询。');
@@ -480,8 +496,11 @@ export class DshEngine {
         render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
       },
       execute: async () => {
-        const turn = this.chats.get(convId)?.current;
-        if (!isAuthorizationUser(turn?.actorId, store.getSetting('authorizationUsers', []))) {
+        const chat = this.chats.get(convId);
+        const turn = chat?.current;
+        const conv = chat && store.getConversation(chat.convId);
+        if (!conv || chat.internal || chat.toolsLocked || turn?.signal?.aborted || (turn?.ownerAtStart
+          ? !isOwnerTurn(conv, turn) : !isAuthorizationUser(turn?.actorId, platformSettings(conv.platform).authorizationUsers))) {
           throw new Error('仅授权使用者可读取机器人所在电脑的硬件配置。');
         }
         if (turn.quoteOnly) throw new Error('本轮请依据引用内容回答，用户没有要求读取机器人所在电脑。');
@@ -688,7 +707,9 @@ export class DshEngine {
       const turnSignal = AbortSignal.any([signal, chat.controller?.signal].filter(Boolean));
       turnSignal.throwIfAborted();
       const effectiveActorId = internal ? '' : String(actorId || (conv.type === 'single' ? conv.userid : '') || '');
-      const collector = { parts: [], live: '', tools: [], reason: undefined, emit: onDelta, status: onStatus, actorId: effectiveActorId, signal: turnSignal,
+      const ownerAtStart = !internal && memberRole(conv, effectiveActorId) === 'owner';
+      if (ownerAtStart && !store.matchesInbound(conv, messageId, effectiveActorId)) throw new Error('无法核验本轮拥有者消息，已停止执行。');
+      const collector = { parts: [], live: '', tools: [], reason: undefined, emit: onDelta, status: onStatus, actorId: effectiveActorId, signal: turnSignal, ownerAtStart,
         messageId, quoteOnly: !!quote && !asksForHost(text) };
       this.pending.set(chat.sessionId, collector);
       chat.current = collector;
@@ -788,10 +809,18 @@ export class DshEngine {
     if (signal.aborted) return 'cancelled';
     log('info', `收到审批请求: ${request.toolName || 'unknown'}${request.reason ? ` (${request.reason})` : ''} → 会话 ${chat.convId}`);
     const toolName = request.toolName || 'unknown';
+    const convForAccess = store.getConversation(chat.convId);
+    if (!convForAccess) return 'rejected';
+    if (turn.ownerAtStart || memberRole(convForAccess, turn.actorId) === 'owner') {
+      if (!isOwnerTurn(convForAccess, turn)) return 'rejected';
+      // An owning user's host approval is not a group vote.
+      const outcome = await next();
+      if (signal.aborted || chat.current !== turn || !isOwnerTurn(store.getConversation(chat.convId), turn)) return 'rejected';
+      return outcome;
+    }
     if (toolName === 'plugin_manager') return 'rejected';
     const tc = request.callId ? chat.toolCalls.get(request.callId) : null;
     const args = tc?.args ?? {};
-    const convForAccess = store.getConversation(chat.convId);
     const capabilityReason = conversationCapabilityDenial(convForAccess, chat.current?.actorId || '', toolName);
     if (capabilityReason) {
       log('warn', `能力已关闭，拒绝 ${chat.convId}: ${toolName}`);
@@ -818,7 +847,7 @@ export class DshEngine {
     // 前置钩子已按命令规则批准过的同一调用，原生审批不再重复询问。
     if (request.callId && chat.approvedCalls?.has(request.callId) && !denialReason) return 'allowed-once';
     const actorId = chat.current?.actorId || '';
-    if (!isAuthorizationUser(actorId, store.getSetting('authorizationUsers', []))) {
+    if (!isAuthorizationUser(actorId, platformSettings(convForAccess.platform).authorizationUsers)) {
       log('warn', `授权操作已拒绝：会话 ${chat.convId} 的实际发起者不在白名单或身份缺失`);
       return 'rejected'; // 不落 pending，不发送审批通知，非白名单用户不能代为触发。
     }
